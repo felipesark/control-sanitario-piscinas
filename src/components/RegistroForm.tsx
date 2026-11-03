@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   FaseOperacion,
   Instalacion,
@@ -200,6 +200,8 @@ export function RegistroForm({
   const [errores, setErrores] = useState<ErrorValidacion[]>([]);
   const [motivoCorreccion, setMotivoCorreccion] = useState("");
   const [mostrarCorreccion, setMostrarCorreccion] = useState(false);
+  const [paso, setPaso] = useState(0);
+  const topRef = useRef<HTMLDivElement>(null);
 
   const op = instalacion.operacion;
   const esCubierta = instalacion.presentacion === "cubierta";
@@ -678,6 +680,9 @@ export function RegistroForm({
     if (issues.length) {
       setErrores(issues);
       setRegistro(next);
+      // Lleva al primer paso que tiene algo pendiente.
+      const conError = pasos.findIndex((p) => issues.some((e) => p.propio(e.id)));
+      if (conError >= 0 && conError !== pasoActual) setPaso(conError);
       requestAnimationFrame(() =>
         document.querySelector("[data-invalid]")?.scrollIntoView({ behavior: "smooth", block: "center" }),
       );
@@ -703,7 +708,10 @@ export function RegistroForm({
     onSaved?.();
     setSaving(false);
     setErrores([]);
-    if (!cierraDia) setFase("cierre");
+    if (!cierraDia) {
+      setFase("cierre");
+      setPaso(0);
+    }
   };
 
   const registrarCorreccion = () => {
@@ -711,6 +719,7 @@ export function RegistroForm({
     const next = abrirCorreccion(registro, motivoCorreccion.trim());
     setRegistro(next);
     setFase(faseFinal(next, instalacion));
+    setPaso(0);
     setMostrarCorreccion(false);
     setMotivoCorreccion("");
     setSaved(false);
@@ -720,6 +729,310 @@ export function RegistroForm({
   const nombreResponsable =
     operadores.find((o) => o.id === registro.operadorId)?.nombre ??
     salvavidas.find((s) => s.id === registro.salvavidasId)?.nombre;
+
+  // Asistente paso a paso: una seccion a la vez; "Siguiente" solo avanza si el paso esta completo.
+  type Paso = { id: string; titulo: string; contenido: ReactNode; propio: (errorId: string) => boolean };
+  const empieza =
+    (...prefijos: string[]) =>
+    (id: string) =>
+      prefijos.some((p) => id === p || id.startsWith(`${p}-`));
+  const hayLabores = laboresSemanales.length > 0 || revisiones.length > 0 || !conPublico;
+
+  const pasosInicio: (Paso | false)[] = [
+    {
+      id: "datos",
+      titulo: "Inicio del día",
+      propio: empieza("responsable"),
+      contenido: (
+        <SectionCard title="Inicio del día" description="Antes de abrir. Después de la hora de apertura queda marcado como tardío.">
+          <Field label="Hora de inicio" hint="Automática">
+            <TextInput type="time" value={registro.condiciones.horaInicio} readOnly />
+          </Field>
+          <Field
+            label="Quién registra"
+            invalid={invalidos.has("responsable")}
+            hint="Cuando cada persona tenga su propio acceso, la app lo sabrá sola."
+          >
+            <SelectInput
+              value={
+                registro.operadorId
+                  ? `op:${registro.operadorId}`
+                  : registro.salvavidasId
+                    ? `sv:${registro.salvavidasId}`
+                    : ""
+              }
+              onChange={(e) => {
+                const [rol, id] = e.target.value.split(":");
+                update({ operadorId: rol === "op" ? id : "", salvavidasId: rol === "sv" ? id : "" });
+              }}
+            >
+              <option value="">Seleccionar</option>
+              {operadores.map((o) => (
+                <option key={o.id} value={`op:${o.id}`}>
+                  {o.nombre} · Piscinero
+                </option>
+              ))}
+              {salvavidas.map((s) => (
+                <option key={s.id} value={`sv:${s.id}`}>
+                  {s.nombre} · Salvavidas
+                </option>
+              ))}
+            </SelectInput>
+          </Field>
+        </SectionCard>
+      ),
+    },
+    {
+      id: "agua",
+      titulo: "Estado del agua",
+      propio: empieza("fisica"),
+      contenido: (
+        <SectionCard title="Estado del agua" description="Un toque; la opción en verde es la que cumple.">
+          {(
+            [
+              ["color", "Color del agua", "Aceptable", "No aceptable"],
+              ["olor", "Olor del agua", "Aceptable", "No aceptable"],
+              ["materiaFlotante", "Materias flotantes, sedimentos, grasas o aceites", "Ausentes", "Presentes"],
+              ["transparencia", "Transparencia", "Fondo visible", "Fondo no visible"],
+            ] as const
+          ).map(([key, label, si, no]) => (
+            <Field key={key} label={label} invalid={invalidos.has(`fisica-${key}`)}>
+              <UnToque<ValorAceptable>
+                value={registro.calidadFisica[key]}
+                onChange={(v) => update({ calidadFisica: { ...registro.calidadFisica, [key]: v } })}
+                opciones={[
+                  { valor: "aceptable", label: si, cumple: true },
+                  { valor: "no_aceptable", label: no },
+                ]}
+              />
+            </Field>
+          ))}
+        </SectionCard>
+      ),
+    },
+    {
+      id: "medicion",
+      titulo: "Primera medición",
+      propio: (id) =>
+        id.endsWith("-inicio") || ["temperatura", "temperaturaAire", "humedadRelativa", "co2"].includes(id),
+      contenido: mediciones("inicio"),
+    },
+    periodicos.length > 0 && {
+      id: "semana",
+      titulo: "Lo que toca esta semana",
+      propio: empieza("param"),
+      contenido: periodicosBloque,
+    },
+    {
+      id: "productos",
+      titulo: "Productos químicos",
+      propio: empieza("productos"),
+      contenido: productosAplicados("inicio"),
+    },
+    DISPOSITIVOS_SEGURIDAD.some((d) => d.id in registro.dispositivosSeguridad) && {
+      id: "seguridad",
+      titulo: "Dispositivos de seguridad",
+      propio: empieza("seg"),
+      contenido: (
+        <Revision
+          titulo="Dispositivos de seguridad"
+          descripcion="Solo los instalados (Anexo A, sección 6)."
+          items={DISPOSITIVOS_SEGURIDAD}
+          valores={registro.dispositivosSeguridad}
+          fallas={registro.fallas}
+          prefijo="seg"
+          invalidos={invalidos}
+          onChange={(valores, fallas) => update({ dispositivosSeguridad: valores, fallas })}
+        />
+      ),
+    },
+    OTROS_ELEMENTOS.some((d) => d.id in registro.otrosElementos) && {
+      id: "otros",
+      titulo: "Otros elementos",
+      propio: empieza("otro"),
+      contenido: (
+        <Revision
+          titulo="Otros elementos"
+          descripcion="Anexo A, sección 7."
+          items={OTROS_ELEMENTOS}
+          valores={registro.otrosElementos}
+          fallas={registro.fallas}
+          prefijo="otro"
+          invalidos={invalidos}
+          onChange={(valores, fallas) => update({ otrosElementos: valores, fallas })}
+        />
+      ),
+    },
+    hayLabores && {
+      id: "labores",
+      titulo: "Labores y revisiones",
+      propio: () => false,
+      contenido: (
+        <div className="space-y-4">
+          {checklist("Labores semanales", "Bitácora; no bloquean.", laboresSemanales)}
+          {checklist("Revisiones de equipos", "Hecha por el operador o por un proveedor.", revisiones, true)}
+          {!conPublico ? bitacoraDiaria : null}
+        </div>
+      ),
+    },
+    {
+      id: "final",
+      titulo: final === "inicio" ? "Evaluación y firma" : "Evaluación",
+      propio: (id) => id === "firma",
+      contenido: <div className="space-y-4">{evaluacionYFirma}</div>,
+    },
+  ];
+
+  const pasosCierre: (Paso | false)[] = [
+    {
+      id: "medicion",
+      titulo: "Segunda medición",
+      propio: (id) => id === "orden" || id === "motivoFueraFranja" || id.endsWith("-cierre"),
+      contenido: (
+        <div className="space-y-4">
+          <SectionCard
+            title="Cierre"
+            description={`Franja de máxima ocupación: ${franja.inicio || "—"} a ${franja.fin || "—"}.`}
+          >
+            {fueraDeFranja ? (
+              <Field label="Motivo: el cierre está fuera de la franja" invalid={invalidos.has("motivoFueraFranja")}>
+                <TextInput
+                  value={registro.motivoFueraFranja}
+                  onChange={(e) => update({ motivoFueraFranja: e.target.value })}
+                />
+              </Field>
+            ) : (
+              <p className="text-sm text-emerald-600">Dentro de la franja.</p>
+            )}
+          </SectionCard>
+          {mediciones("cierre")}
+        </div>
+      ),
+    },
+    {
+      id: "banistas",
+      titulo: "Bañistas y agua de reposición",
+      propio: empieza("banistas", "reposicion"),
+      contenido: (
+        <SectionCard title="Bañistas y agua de reposición">
+          {medida(
+            `Máximo de bañistas en la jornada (${zonaHumedaNombre})`,
+            registro.condiciones.numeroBanistas,
+            (v) => update({ condiciones: { ...registro.condiciones, numeroBanistas: v } }),
+            {
+              id: "banistas",
+              rango: instalacion.maximoBanistas
+                ? { max: instalacion.maximoBanistas, unidad: "bañistas (aforo)", norma: "Modelo IVC Antioquia" }
+                : undefined,
+              hint: "Una vez por zona húmeda; se copia a los demás estanques de la zona.",
+            },
+          )}
+          <Field label="¿Se repuso agua hoy?" invalid={invalidos.has("reposicion")}>
+            <UnToque<boolean>
+              value={registro.reposicion.hubo}
+              onChange={(v) =>
+                update({ reposicion: { ...registro.reposicion, hubo: v, valor: v ? registro.reposicion.valor : null } })
+              }
+              opciones={[
+                { valor: false, label: "No", cumple: true },
+                { valor: true, label: "Sí", cumple: true },
+              ]}
+            />
+          </Field>
+          {registro.reposicion.hubo ? (
+            <Field
+              label={op.metodoReposicion ? REPOSICION_LABEL[op.metodoReposicion] : "Dato de reposición"}
+              invalid={invalidos.has("reposicion")}
+              hint="La app lo pasa a m³."
+            >
+              <NumberInput
+                min={0}
+                value={registro.reposicion.valor ?? ""}
+                onChange={(e) =>
+                  update({
+                    reposicion: {
+                      ...registro.reposicion,
+                      valor: e.target.value === "" ? null : Number(e.target.value),
+                    },
+                  })
+                }
+              />
+            </Field>
+          ) : null}
+        </SectionCard>
+      ),
+    },
+    {
+      id: "productos",
+      titulo: "Productos aplicados",
+      propio: () => false,
+      contenido: productosAplicados("cierre"),
+    },
+    op.equipos.some((e) => e.registraHoras) && {
+      id: "horas",
+      titulo: "Horas de los equipos",
+      propio: empieza("horas"),
+      contenido: (
+        <SectionCard
+          title="Horas de operación de los equipos"
+          description="Horas de funcionamiento (Art. 16); con ellas se calcula el volumen recirculado."
+        >
+          {op.equipos
+            .filter((e) => e.registraHoras)
+            .map((e) => (
+              <div key={e.id}>
+                {medida(
+                  `${e.nombre} (horas)`,
+                  registro.horasEquipos[e.id] ?? null,
+                  (v) => update({ horasEquipos: { ...registro.horasEquipos, [e.id]: v } }),
+                  { limite: "horas", id: `horas-${e.id}` },
+                )}
+              </div>
+            ))}
+        </SectionCard>
+      ),
+    },
+    { id: "labores", titulo: "Bitácora de labores", propio: () => false, contenido: bitacoraDiaria },
+    {
+      id: "final",
+      titulo: "Evaluación y firma",
+      propio: (id) => id === "firma",
+      contenido: <div className="space-y-4">{evaluacionYFirma}</div>,
+    },
+  ];
+
+  const pasos = (fase === "inicio" ? pasosInicio : pasosCierre).filter((p): p is Paso => Boolean(p));
+  const pasoActual = Math.min(paso, pasos.length - 1);
+  const actual = pasos[pasoActual];
+  const esUltimo = pasoActual === pasos.length - 1;
+
+  const irA = (i: number) => {
+    setPaso(i);
+    requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+
+  const siguiente = () => {
+    if (!soloLectura) {
+      // El cierre se valida con la hora actual para saber ya si esta fuera de la franja.
+      const prueba =
+        fase === "cierre"
+          ? {
+              ...registro,
+              condiciones: { ...registro.condiciones, horaFinal: registro.condiciones.horaFinal || horaActual() },
+            }
+          : registro;
+      const delPaso = validar(prueba).filter((e) => actual.propio(e.id));
+      if (delPaso.length) {
+        setErrores(delPaso);
+        requestAnimationFrame(() =>
+          document.querySelector("[data-invalid]")?.scrollIntoView({ behavior: "smooth", block: "center" }),
+        );
+        return;
+      }
+    }
+    setErrores([]);
+    irA(pasoActual + 1);
+  };
 
   return (
     <div className="space-y-4">
@@ -796,6 +1109,7 @@ export function RegistroForm({
               disabled={!unlocked}
               onClick={() => {
                 setFase(f);
+                setPaso(0);
                 setErrores([]);
               }}
               className={`rounded-2xl border px-3 py-3 text-left transition ${
@@ -819,221 +1133,64 @@ export function RegistroForm({
 
       {alertas.length > 0 ? <AlertasPanel alertas={alertas} compact /> : null}
 
-      <fieldset disabled={soloLectura} className="space-y-4 border-0 p-0 disabled:opacity-80">
-        {fase === "inicio" && (
-          <>
-            <SectionCard
-              title="Inicio del día"
-              description="Antes de abrir. Después de la hora de apertura queda marcado como tardío."
-            >
-              <Field label="Hora de inicio" hint="Automática">
-                <TextInput type="time" value={registro.condiciones.horaInicio} readOnly />
-              </Field>
-              <Field
-                label="Quién registra"
-                invalid={invalidos.has("responsable")}
-                hint="Cuando cada persona tenga su propio acceso, la app lo sabrá sola."
-              >
-                <SelectInput
-                  value={
-                    registro.operadorId
-                      ? `op:${registro.operadorId}`
-                      : registro.salvavidasId
-                        ? `sv:${registro.salvavidasId}`
-                        : ""
-                  }
-                  onChange={(e) => {
-                    const [rol, id] = e.target.value.split(":");
-                    update({ operadorId: rol === "op" ? id : "", salvavidasId: rol === "sv" ? id : "" });
-                  }}
-                >
-                  <option value="">Seleccionar</option>
-                  {operadores.map((o) => (
-                    <option key={o.id} value={`op:${o.id}`}>
-                      {o.nombre} · Piscinero
-                    </option>
-                  ))}
-                  {salvavidas.map((s) => (
-                    <option key={s.id} value={`sv:${s.id}`}>
-                      {s.nombre} · Salvavidas
-                    </option>
-                  ))}
-                </SelectInput>
-              </Field>
-            </SectionCard>
+      <div ref={topRef} className="scroll-mt-4">
+        <div className="flex items-center justify-between gap-2 text-xs font-medium text-[var(--muted)]">
+          <span>
+            Paso {pasoActual + 1} de {pasos.length}
+          </span>
+          <span className="truncate">{actual.titulo}</span>
+        </div>
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--border)]">
+          <div
+            className="h-full rounded-full bg-[var(--accent)] transition-all"
+            style={{ width: `${((pasoActual + 1) / pasos.length) * 100}%` }}
+          />
+        </div>
+      </div>
 
-            <SectionCard title="Estado del agua" description="Un toque; la opción en verde es la que cumple.">
-              {(
-                [
-                  ["color", "Color del agua", "Aceptable", "No aceptable"],
-                  ["olor", "Olor del agua", "Aceptable", "No aceptable"],
-                  ["materiaFlotante", "Materias flotantes, sedimentos, grasas o aceites", "Ausentes", "Presentes"],
-                  ["transparencia", "Transparencia", "Fondo visible", "Fondo no visible"],
-                ] as const
-              ).map(([key, label, si, no]) => (
-                <Field key={key} label={label} invalid={invalidos.has(`fisica-${key}`)}>
-                  <UnToque<ValorAceptable>
-                    value={registro.calidadFisica[key]}
-                    onChange={(v) => update({ calidadFisica: { ...registro.calidadFisica, [key]: v } })}
-                    opciones={[
-                      { valor: "aceptable", label: si, cumple: true },
-                      { valor: "no_aceptable", label: no },
-                    ]}
-                  />
-                </Field>
-              ))}
-            </SectionCard>
-
-            {mediciones("inicio")}
-            {periodicosBloque}
-            {productosAplicados("inicio")}
-
-            <Revision
-              titulo="Dispositivos de seguridad"
-              descripcion="Solo los instalados (Anexo A, sección 6)."
-              items={DISPOSITIVOS_SEGURIDAD}
-              valores={registro.dispositivosSeguridad}
-              fallas={registro.fallas}
-              prefijo="seg"
-              invalidos={invalidos}
-              onChange={(valores, fallas) => update({ dispositivosSeguridad: valores, fallas })}
-            />
-            <Revision
-              titulo="Otros elementos"
-              descripcion="Anexo A, sección 7."
-              items={OTROS_ELEMENTOS}
-              valores={registro.otrosElementos}
-              fallas={registro.fallas}
-              prefijo="otro"
-              invalidos={invalidos}
-              onChange={(valores, fallas) => update({ otrosElementos: valores, fallas })}
-            />
-
-            {checklist("Labores semanales", "Bitácora; no bloquean.", laboresSemanales)}
-            {checklist("Revisiones de equipos", "Hecha por el operador o por un proveedor.", revisiones, true)}
-            {!conPublico ? bitacoraDiaria : null}
-            {evaluacionYFirma}
-          </>
-        )}
-
-        {fase === "cierre" && (
-          <>
-            <SectionCard
-              title="Cierre"
-              description={`Franja de máxima ocupación: ${franja.inicio || "—"} a ${franja.fin || "—"}.`}
-            >
-              {fueraDeFranja ? (
-                <Field label="Motivo: el cierre está fuera de la franja" invalid={invalidos.has("motivoFueraFranja")}>
-                  <TextInput
-                    value={registro.motivoFueraFranja}
-                    onChange={(e) => update({ motivoFueraFranja: e.target.value })}
-                  />
-                </Field>
-              ) : (
-                <p className="text-sm text-emerald-600">Dentro de la franja.</p>
-              )}
-            </SectionCard>
-
-            {mediciones("cierre")}
-
-            <SectionCard title="Bañistas y agua de reposición">
-              {medida(
-                `Máximo de bañistas en la jornada (${zonaHumedaNombre})`,
-                registro.condiciones.numeroBanistas,
-                (v) => update({ condiciones: { ...registro.condiciones, numeroBanistas: v } }),
-                {
-                  id: "banistas",
-                  rango: instalacion.maximoBanistas
-                    ? { max: instalacion.maximoBanistas, unidad: "bañistas (aforo)", norma: "Modelo IVC Antioquia" }
-                    : undefined,
-                  hint: "Una vez por zona húmeda; se copia a los demás estanques de la zona.",
-                },
-              )}
-              <Field label="¿Se repuso agua hoy?" invalid={invalidos.has("reposicion")}>
-                <UnToque<boolean>
-                  value={registro.reposicion.hubo}
-                  onChange={(v) =>
-                    update({ reposicion: { ...registro.reposicion, hubo: v, valor: v ? registro.reposicion.valor : null } })
-                  }
-                  opciones={[
-                    { valor: false, label: "No", cumple: true },
-                    { valor: true, label: "Sí", cumple: true },
-                  ]}
-                />
-              </Field>
-              {registro.reposicion.hubo ? (
-                <Field
-                  label={op.metodoReposicion ? REPOSICION_LABEL[op.metodoReposicion] : "Dato de reposición"}
-                  invalid={invalidos.has("reposicion")}
-                  hint="La app lo pasa a m³."
-                >
-                  <NumberInput
-                    min={0}
-                    value={registro.reposicion.valor ?? ""}
-                    onChange={(e) =>
-                      update({
-                        reposicion: {
-                          ...registro.reposicion,
-                          valor: e.target.value === "" ? null : Number(e.target.value),
-                        },
-                      })
-                    }
-                  />
-                </Field>
-              ) : null}
-            </SectionCard>
-
-            {productosAplicados("cierre")}
-
-            {op.equipos.some((e) => e.registraHoras) ? (
-              <SectionCard
-                title="Horas de operación de los equipos"
-                description="Horas de funcionamiento (Art. 16); con ellas se calcula el volumen recirculado."
-              >
-                {op.equipos
-                  .filter((e) => e.registraHoras)
-                  .map((e) => (
-                    <div key={e.id}>
-                      {medida(
-                        `${e.nombre} (horas)`,
-                        registro.horasEquipos[e.id] ?? null,
-                        (v) => update({ horasEquipos: { ...registro.horasEquipos, [e.id]: v } }),
-                        { limite: "horas", id: `horas-${e.id}` },
-                      )}
-                    </div>
-                  ))}
-              </SectionCard>
-            ) : null}
-
-            {bitacoraDiaria}
-            {evaluacionYFirma}
-          </>
-        )}
+      <fieldset key={`${fase}-${actual.id}`} disabled={soloLectura} className="border-0 p-0 disabled:opacity-80">
+        {actual.contenido}
       </fieldset>
 
-      <div className="sticky bottom-20 space-y-2">
-        {errores.length > 0 ? (
-          <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-700">
-            <p className="font-semibold">Complete antes de guardar:</p>
-            <ul className="mt-1 max-h-32 list-disc overflow-y-auto pl-5">
-              {errores.map((e) => (
-                <li key={e.id + e.mensaje}>{e.mensaje}</li>
-              ))}
-            </ul>
-          </div>
+      {errores.length > 0 ? (
+        <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-700">
+          <p className="font-semibold">Complete este paso para seguir:</p>
+          <ul className="mt-1 list-disc pl-5">
+            {errores.map((e) => (
+              <li key={e.id + e.mensaje}>{e.mensaje}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {saved && !errores.length ? (
+        <p className="rounded-xl bg-emerald-500/10 px-3 py-2 text-center text-sm text-emerald-700">
+          {cerrado ? "Día completo y firmado" : "Inicio guardado. Falta el cierre."}
+        </p>
+      ) : null}
+      <div className="flex gap-2">
+        {pasoActual > 0 ? (
+          <button
+            type="button"
+            onClick={() => {
+              setErrores([]);
+              irA(pasoActual - 1);
+            }}
+            className="flex-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 text-base font-semibold text-[var(--foreground)]"
+          >
+            Anterior
+          </button>
         ) : null}
-        {saved && !errores.length ? (
-          <p className="rounded-xl bg-emerald-500/10 px-3 py-2 text-center text-sm text-emerald-700">
-            {cerrado ? "Día completo y firmado" : "Inicio guardado. Falta el cierre."}
-          </p>
-        ) : null}
-        {!soloLectura ? (
-          <SaveButton
-            onClick={completarFase}
-            saving={saving}
-            label={fase === final ? "Firmar y completar el día" : "Guardar el inicio"}
-          />
-        ) : null}
+        <div className="flex-[2]">
+          {!esUltimo ? (
+            <SaveButton onClick={siguiente} label="Siguiente" />
+          ) : !soloLectura ? (
+            <SaveButton
+              onClick={completarFase}
+              saving={saving}
+              label={fase === final ? "Firmar y completar el día" : "Guardar el inicio"}
+            />
+          ) : null}
+        </div>
       </div>
     </div>
   );
