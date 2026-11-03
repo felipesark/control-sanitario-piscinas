@@ -307,6 +307,12 @@ export function RegistroForm({
       loaded.condiciones = { ...loaded.condiciones, horaInicio: hora };
       loaded.horasFase = { ...loaded.horasFase, apertura: loaded.horasFase.apertura || hora };
     }
+    if (loaded.estadoDia === "en_progreso") {
+      // Solo se revisan los dispositivos instalados en este estanque.
+      loaded.dispositivosSeguridad = Object.fromEntries(
+        instalacion.operacion.dispositivosInstalados.map((id) => [id, loaded.dispositivosSeguridad[id] ?? null]),
+      );
+    }
     const banistasZona = getBanistasZona(instalacion.zonaHumedaId, fecha);
     if (banistasZona !== null) {
       loaded.condiciones = { ...loaded.condiciones, numeroBanistas: banistasZona };
@@ -317,11 +323,16 @@ export function RegistroForm({
     setSaved(false);
     setErrores([]);
     setMostrarCorreccion(false);
-  }, [fecha, instalacion.id, instalacion.zonaHumedaId]);
+  }, [fecha, instalacion.id, instalacion.zonaHumedaId, instalacion.operacion.dispositivosInstalados]);
 
   const laboresVisibles = useMemo(
-    () => filtrarCamposPorVencimiento(LABORES_OPERACION, fecha, historial, "labores"),
-    [fecha, historial],
+    () =>
+      filtrarCamposPorVencimiento(LABORES_OPERACION, fecha, historial, "labores").filter(
+        (l) =>
+          (l.id !== "atracciones" || instalacion.operacion.tieneAtracciones) &&
+          (l.id !== "lavapies" || instalacion.operacion.tieneLavapies),
+      ),
+    [fecha, historial, instalacion.operacion.tieneAtracciones, instalacion.operacion.tieneLavapies],
   );
   const mantVisibles = useMemo(
     () => filtrarCamposPorVencimiento(MANTENIMIENTO_REPARACIONES, fecha, historial, "mantenimiento"),
@@ -653,7 +664,7 @@ export function RegistroForm({
             </SectionCard>
 
             <SectionCard title="Dispositivos de seguridad" description="Revision completa antes de abrir.">
-              {DISPOSITIVOS_SEGURIDAD.map((item) => (
+              {DISPOSITIVOS_SEGURIDAD.filter((d) => d.id in registro.dispositivosSeguridad).map((item) => (
                 <Field key={item.id} label={item.label} invalid={invalidos.has(`seg-${item.id}`)}>
                   <AceptableSelect
                     value={registro.dispositivosSeguridad[item.id] ?? null}

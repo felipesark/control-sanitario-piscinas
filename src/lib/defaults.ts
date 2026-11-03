@@ -16,6 +16,7 @@ import type {
   ZonaHumeda,
 } from "./types";
 import { DISPOSITIVOS_SEGURIDAD, LABORES_OPERACION, MANTENIMIENTO_REPARACIONES } from "./fields";
+import { defaultOperacion } from "./operacion";
 
 function valoresPorMomento(): ValoresPorMomento {
   return { manana: null, mediodia: null, tarde: null };
@@ -93,6 +94,7 @@ export function defaultInstalacion(
     sistemaDesalojo: false,
     sistemaRestringido: false,
     sistemaEspecial: false,
+    operacion: defaultOperacion(),
   };
 }
 
@@ -138,6 +140,7 @@ export function buildConfiguracion(
     sistemaEspecial: instalacion.sistemaEspecial,
     zonaHumedaId: zona.id,
     zonaHumedaNombre: zona.nombre,
+    operacion: instalacion.operacion,
   };
 }
 

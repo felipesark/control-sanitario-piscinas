@@ -8,6 +8,13 @@ import { defaultConfiguracion } from "@/lib/defaults";
 import { getAppData, loadSampleData, saveConfiguracion, setAppData, setInstalacionActiva } from "@/lib/storage";
 import { agregarInstalacion } from "@/lib/instalaciones";
 import { PERFIL_RES234, textoRango } from "@/lib/rangos-legales";
+import { OperacionEstanqueForm } from "@/components/OperacionEstanqueForm";
+import {
+  calcularAforo,
+  faltantesActivacion,
+  limitePeriodoHoras,
+  periodoRecirculacionHoras,
+} from "@/lib/operacion";
 import { getSyncStatus, sincronizarConNube } from "@/lib/sync";
 
 function parseNum(value: string): number | null {
@@ -269,7 +276,7 @@ export default function ConfiguracionPage() {
             />
           </Field>
 
-          <Field label="Tipo de estructura">
+          <Field label="Clase">
             <select
               className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5"
               value={config.tipoEstructura ?? "IA"}
@@ -277,34 +284,8 @@ export default function ConfiguracionPage() {
                 update({ tipoEstructura: e.target.value as "IA" | "ES" })
               }
             >
-              <option value="IA">IA — Instalacion acuatica (piscina)</option>
-              <option value="ES">ES — Estructura similar (spa / jacuzzi)</option>
-            </select>
-          </Field>
-
-          <Field
-            label="Categoria"
-            hint="Indexa el motor de rangos junto con IA/ES. Los valores numericos siguen pendientes de confirmacion visual del Anexo I."
-          >
-            <select
-              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5"
-              value={config.categoria ?? ""}
-              onChange={(e) =>
-                update({
-                  categoria: (e.target.value || null) as
-                    | "especial"
-                    | "primera"
-                    | "segunda"
-                    | "tercera"
-                    | null,
-                })
-              }
-            >
-              <option value="">Sin definir (pendiente)</option>
-              <option value="especial">Especial</option>
-              <option value="primera">1°</option>
-              <option value="segunda">2°</option>
-              <option value="tercera">3°</option>
+              <option value="IA">Piscina</option>
+              <option value="ES">Estructura similar (jacuzzi, spa, tina de hidromasaje)</option>
             </select>
           </Field>
 
@@ -350,7 +331,6 @@ export default function ConfiguracionPage() {
               ["profundidad", "Profundidad (m)"],
               ["volumen", "Volumen (m³)"],
               ["areaSuperficial", "Área superficial (m²)"],
-              ["maximoBanistas", "Máx. bañistas"],
             ].map(([key, label]) => (
               <Field key={key} label={label}>
                 <NumberInput
@@ -389,6 +369,42 @@ export default function ConfiguracionPage() {
             checked={config.sistemaDesalojo}
             onChange={(v) => update({ sistemaDesalojo: v })}
           />
+        </SectionCard>
+
+        <OperacionEstanqueForm value={config.operacion} onChange={(operacion) => update({ operacion })} />
+
+        <SectionCard title="Cálculos del estanque" description="Los calcula la app; no se escriben a mano.">
+          {(() => {
+            const aforo = calcularAforo(config.areaSuperficial, config.operacion.profundidadMedia);
+            const periodo = periodoRecirculacionHoras(config.volumen, config.operacion.caudalLmin);
+            const limite = limitePeriodoHoras(config.tipoEstructura);
+            const faltan = faltantesActivacion(config);
+            return (
+              <>
+                <p className="text-sm">
+                  Aforo:{" "}
+                  <strong>{aforo ?? config.maximoBanistas ?? "—"}</strong>
+                  {aforo === null ? " (falta área o profundidad media)" : " bañistas"}
+                </p>
+                <p className={`text-sm ${periodo !== null && periodo > limite ? "font-semibold text-red-600" : ""}`}>
+                  Período de recirculación:{" "}
+                  {periodo === null ? "— (falta volumen o caudal)" : `${periodo.toFixed(1)} h (máximo ${limite} h)`}
+                </p>
+                {faltan.length ? (
+                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700">
+                    <p className="font-semibold">Faltan datos para activar el estanque:</p>
+                    <ul className="mt-1 list-disc pl-5">
+                      {faltan.map((f) => (
+                        <li key={f}>{f}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="text-sm text-emerald-600">Configuración completa: el estanque está activo.</p>
+                )}
+              </>
+            );
+          })()}
         </SectionCard>
 
         {saved ? (

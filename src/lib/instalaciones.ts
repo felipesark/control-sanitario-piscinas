@@ -11,6 +11,7 @@ import {
   defaultInstalacion,
   defaultZonaHumeda,
 } from "./defaults";
+import { calcularAforo, normalizarOperacion } from "./operacion";
 
 export function getInstalacionActiva(data: AppData): Instalacion {
   return (
@@ -71,7 +72,6 @@ export function aplicarConfigPlana(
           profundidad: config.profundidad,
           volumen: config.volumen,
           areaSuperficial: config.areaSuperficial,
-          maximoBanistas: config.maximoBanistas,
           fuenteAguaPotable: config.fuenteAguaPotable,
           fuenteAguaNatural: config.fuenteAguaNatural,
           sistemaRecirculacion: config.sistemaRecirculacion,
@@ -79,6 +79,11 @@ export function aplicarConfigPlana(
           sistemaDesalojo: config.sistemaDesalojo,
           sistemaRestringido: config.sistemaRestringido,
           sistemaEspecial: config.sistemaEspecial,
+          operacion: config.operacion ?? i.operacion,
+          // El aforo se calcula con area y profundidad media cuando hay datos.
+          maximoBanistas:
+            calcularAforo(config.areaSuperficial, config.operacion?.profundidadMedia ?? null) ??
+            config.maximoBanistas,
         }
       : i,
   );
@@ -148,6 +153,7 @@ export function crearEstructuraBaseDesdeConfig(
     instalacion.sistemaDesalojo = config.sistemaDesalojo ?? false;
     instalacion.sistemaRestringido = config.sistemaRestringido ?? false;
     instalacion.sistemaEspecial = config.sistemaEspecial ?? false;
+    if (config.operacion) instalacion.operacion = normalizarOperacion(config.operacion);
   }
 
   return { establecimiento, zona, instalacion };

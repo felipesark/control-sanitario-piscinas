@@ -15,6 +15,7 @@ import {
   refreshConfiguracion,
 } from "./instalaciones";
 import { PERFIL_RES234 } from "./rangos/motor";
+import { normalizarOperacion } from "./operacion";
 
 export const STORAGE_KEY = "control-sanitario-piscinas-v1";
 export const APP_DATA_EVENT = "csp-app-data-changed";
@@ -75,7 +76,7 @@ function migrate(raw: Partial<AppData> & { configuracion?: ConfiguracionInstalac
     instalacionActivaId,
     establecimiento,
     zonasHumedas,
-    instalaciones,
+    instalaciones: instalaciones.map((i) => ({ ...i, operacion: normalizarOperacion(i.operacion) })),
     conteosBanistas: raw.conteosBanistas ?? [],
     configuracion: raw.configuracion ?? base.configuracion,
     // Los rangos no se configuran: siempre el perfil normativo vigente, aunque lo guardado sea otro.

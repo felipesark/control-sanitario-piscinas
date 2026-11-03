@@ -66,8 +66,78 @@ export interface ZonaHumeda {
   nombre: string;
 }
 
+export type Desinfectante = "cloro_liquido" | "cloro_pastillas" | "cloracion_salina";
+export type TipoFiltro = "arena_vidrio" | "cartucho";
+export type MetodoReposicion = "medidor" | "minutos" | "centimetros" | "m3";
+export type UnidadProducto = "kg" | "g" | "L" | "mL" | "pastillas";
+export type FuncionProducto =
+  | "desinfectante"
+  | "elevador_ph"
+  | "reductor_ph"
+  | "neutralizador"
+  | "elevador_alcalinidad"
+  | "reductor_alcalinidad"
+  | "elevador_calcio"
+  | "otro";
+export type TipoEquipo =
+  | "motobomba"
+  | "clorador"
+  | "dosificador"
+  | "filtro"
+  | "flujometro"
+  | "manometro"
+  | "calentador"
+  | "otro";
+export type RevisionEquipo = "semanal" | "mensual" | "trimestral" | "ninguna";
+
+export interface ProductoQuimico {
+  id: string;
+  nombre: string;
+  funcion: FuncionProducto;
+  unidad: UnidadProducto;
+  /** Concentracion del producto en %. */
+  concentracion: number | null;
+}
+
+export interface Equipo {
+  id: string;
+  tipo: TipoEquipo;
+  nombre: string;
+  marcaModelo: string;
+  potencia: number | null;
+  potenciaUnidad: "HP" | "kW";
+  registraHoras: boolean;
+  revision: RevisionEquipo;
+}
+
+export interface FranjaOcupacion {
+  inicio: string;
+  fin: string;
+}
+
+/** Configuracion operativa del estanque (documento del operador, v2). */
+export interface OperacionEstanque {
+  desinfectante: Desinfectante | null;
+  tipoFiltro: TipoFiltro | null;
+  presionNormalPsi: number | null;
+  caudalLmin: number | null;
+  profundidadMin: number | null;
+  profundidadMedia: number | null;
+  profundidadMax: number | null;
+  franjaSemana: FranjaOcupacion;
+  franjaFinDeSemana: FranjaOcupacion;
+  metodoReposicion: MetodoReposicion | null;
+  productos: ProductoQuimico[];
+  /** Ids de DISPOSITIVOS_SEGURIDAD instalados; solo esos salen en la revision diaria. */
+  dispositivosInstalados: string[];
+  tieneLavapies: boolean;
+  tieneAtracciones: boolean;
+  equipos: Equipo[];
+}
+
 export interface Instalacion {
   id: string;
+  operacion: OperacionEstanque;
   zonaHumedaId: string;
   nombre: string;
   tipoEstructura: TipoEstructura;
@@ -140,6 +210,7 @@ export interface ConfiguracionInstalacion {
   sistemaEspecial: boolean;
   zonaHumedaId: string;
   zonaHumedaNombre: string;
+  operacion: OperacionEstanque;
 }
 
 export interface CondicionesOperacion {

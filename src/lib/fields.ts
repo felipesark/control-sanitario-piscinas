@@ -47,18 +47,15 @@ export const MANTENIMIENTO_REPARACIONES: CampoDefinicion[] = [
   { id: "otros", label: "Otros", frecuencia: "eventual", tipo: "checkbox", grupo: "Mantenimiento" },
 ];
 
-/** Revisión diaria obligatoria: aceptable / no aceptable. */
+/** Anexo A, seccion 6. Revision diaria; solo salen los instalados en el estanque. */
 export const DISPOSITIVOS_SEGURIDAD: CampoDefinicion[] = [
-  { id: "cerramiento", label: "Cerramiento", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
+  { id: "cerramiento", label: "Cerramiento (puertas, chapas, bisagras y postes)", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
+  { id: "alarmaPerimetral", label: "Alarma perimetral", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
   { id: "alarmaInmersion", label: "Alarma de inmersion", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
-  { id: "botonEmergencia", label: "Boton de emergencia / parada", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
-  { id: "rejillas", label: "Rejillas y sumideros", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
-  { id: "tapones", label: "Tapones / cubiertas antiatrapamiento", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
   { id: "liberacionVacio", label: "Sistema de liberacion de vacio", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
-  { id: "lavapiesSeg", label: "Lavapies", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
-  { id: "andenesSeg", label: "Andenes y zonas de circulacion", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
-  { id: "desnatadoresSeg", label: "Desnatadores", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
-  { id: "citofono", label: "Citofono / comunicacion de emergencia", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
+  { id: "botonEmergencia", label: "Boton de parada de emergencia", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
+  { id: "rejillas", label: "Rejilla antiatrapamiento", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
+  { id: "tapones", label: "Tapones de seguridad en las succiones de pared", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
 ];
 
 /** Parametros quimicos periodicos (visibilidad por ultima medicion). */

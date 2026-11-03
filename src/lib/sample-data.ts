@@ -62,6 +62,24 @@ export function getSampleAppData(): AppData {
   zona.id = ZONA;
   instalacion.id = INST;
   instalacion.zonaHumedaId = ZONA;
+  instalacion.operacion = {
+    ...instalacion.operacion,
+    desinfectante: "cloro_liquido",
+    tipoFiltro: "arena_vidrio",
+    presionNormalPsi: 12,
+    caudalLmin: 1800,
+    profundidadMin: 1.2,
+    profundidadMedia: 1.6,
+    profundidadMax: 2.0,
+    franjaSemana: { inicio: "14:00", fin: "16:00" },
+    franjaFinDeSemana: { inicio: "11:00", fin: "15:00" },
+    metodoReposicion: "medidor",
+    productos: [
+      { id: "prod-demo-1", nombre: "Hipoclorito de sodio", funcion: "desinfectante", unidad: "L", concentracion: 13 },
+      { id: "prod-demo-2", nombre: "Acido muriatico", funcion: "reductor_ph", unidad: "L", concentracion: 32 },
+    ],
+  };
+  instalacion.maximoBanistas = 78; // 312,5 m² / 4,0 m² (profundidad media > 1,5 m)
 
   const spa = {
     ...instalacion,
