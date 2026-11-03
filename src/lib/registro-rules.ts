@@ -1,34 +1,15 @@
 import type { CampoDefinicion } from "./fields";
-import { FASE_A_SLOT, FRECUENCIA_DIAS, PARAMETROS_PERIODICOS } from "./fields";
-import { fueraDeRango, obtenerRangos } from "./rangos-legales";
-import type { CatalogoRangos } from "./rangos/types";
-import { PERFIL_RES234 } from "./rangos/motor";
-import type {
-  FaseOperacion,
-  Frecuencia,
-  MomentoDia,
-  RegistroDiario,
-  TipoEstructura,
-  CategoriaInstalacion,
-} from "./types";
+import { FRECUENCIA_DIAS, PARAMETROS_PERIODICOS } from "./fields";
+import { fueraDeRango, type RangoLegal } from "./rangos-legales";
+import { aplicaCianurico, dentroDeFranja, diaConPublico } from "./operacion";
+import type { FaseOperacion, Frecuencia, Instalacion, RegistroDiario } from "./types";
 
 export interface ErrorValidacion {
   id: string;
   mensaje: string;
 }
 
-export type MotivoAjuste =
-  | "cloro"
-  | "phAlto"
-  | "phBajo"
-  | "cloraminas"
-  | "cianurico"
-  | "dureza"
-  | "coagulante"
-  | "conductividad"
-  | "color";
-
-export const ORDEN_FASES: FaseOperacion[] = ["apertura", "mediodia", "tarde", "cierre"];
+export const ORDEN_FASES: FaseOperacion[] = ["inicio", "cierre"];
 
 function parseFecha(fecha: string): Date {
   const [y, m, d] = fecha.split("-").map(Number);
@@ -36,102 +17,7 @@ function parseFecha(fecha: string): Date {
 }
 
 function diasEntre(desde: string, hasta: string): number {
-  const a = parseFecha(desde).getTime();
-  const b = parseFecha(hasta).getTime();
-  return Math.floor((b - a) / 86_400_000);
-}
-
-function fueraRango(
-  valor: number,
-  key: string,
-  tipo: TipoEstructura,
-  categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = PERFIL_RES234,
-): boolean {
-  const rango = obtenerRangos({ tipoEstructura: tipo, categoria }, null, catalogo)[key];
-  if (!rango) return false;
-  return fueraDeRango(valor, rango);
-}
-
-function medicionSlotCompleta(registro: RegistroDiario, slot: MomentoDia): ErrorValidacion[] {
-  const errores: ErrorValidacion[] = [];
-  const label = slot === "manana" ? "apertura" : slot;
-  if (registro.calidadQuimica.ph[slot] === null) {
-    errores.push({ id: `ph-${slot}`, mensaje: `Falta pH en ${label}.` });
-  }
-  if (registro.calidadQuimica.potencialOxidacion[slot] === null) {
-    errores.push({ id: `orp-${slot}`, mensaje: `Falta ORP en ${label}.` });
-  }
-  if (registro.calidadQuimica.cloroLibre[slot] === null) {
-    errores.push({ id: `cloroLibre-${slot}`, mensaje: `Falta cloro residual libre en ${label}.` });
-  }
-  if (registro.calidadQuimica.cloroCombinado[slot] === null) {
-    errores.push({
-      id: `cloroCombinado-${slot}`,
-      mensaje: `Falta cloro combinado en ${label}.`,
-    });
-  }
-  return errores;
-}
-
-function erroresAjustes(
-  registro: RegistroDiario,
-  tipo: TipoEstructura = "IA",
-  categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = PERFIL_RES234,
-): ErrorValidacion[] {
-  const errores: ErrorValidacion[] = [];
-  if (!debeMostrarAjustes(registro, tipo, categoria, catalogo)) return errores;
-
-  // La app indica el ajuste pero no obliga a registrarlo (documento del operador, validacion paso 4).
-  const motivos = motivosAjustePorLectura(registro, tipo, categoria, catalogo);
-  if (registro.ajustes.huboDosificacion && motivos.length === 0) {
-    const alguno =
-      registro.ajustes.cloroResidualDosificado !== null ||
-      registro.ajustes.phAlto !== null ||
-      registro.ajustes.phBajo !== null ||
-      registro.ajustes.cloraminasDosificado !== null ||
-      registro.ajustes.turbidezCoagulante !== null ||
-      registro.ajustes.acidoCianuricoReposicion !== null ||
-      registro.ajustes.durezaReposicion !== null;
-    if (!alguno) {
-      errores.push({
-        id: "ajuste-manual",
-        mensaje: "Indico que dosifico: registre al menos una cantidad dosificada.",
-      });
-    }
-  }
-  return errores;
-}
-
-function erroresFecal(registro: RegistroDiario): ErrorValidacion[] {
-  const errores: ErrorValidacion[] = [];
-  if (!registro.ajustes.accidenteContaminacion) return errores;
-  if (registro.ajustes.cloroResidualDosificado === null) {
-    errores.push({
-      id: "fecal-cloro",
-      mensaje: "Accidente fecal: indique la cantidad de cloro dosificado.",
-    });
-  }
-  if (registro.ajustes.tiempoContactoMinimo === null) {
-    errores.push({
-      id: "fecal-contacto",
-      mensaje: "Accidente fecal: indique el tiempo de contacto.",
-    });
-  }
-  if (registro.ajustes.tiempoRestablecimientoMin === null) {
-    errores.push({
-      id: "fecal-restablecimiento",
-      mensaje: "Accidente fecal: indique el tiempo de restablecimiento.",
-    });
-  }
-  if (!registro.ajustes.aptitudPostAccidente) {
-    errores.push({
-      id: "fecal-apto",
-      mensaje: "Accidente fecal: indique si el estanque quedo apto o no apto.",
-    });
-  }
-  return errores;
+  return Math.floor((parseFecha(hasta).getTime() - parseFecha(desde).getTime()) / 86_400_000);
 }
 
 /** Intervalo en dias; null = eventual (no se muestra por cadencia). */
@@ -141,14 +27,10 @@ export function intervaloFrecuencia(frecuencia: Frecuencia): number | null {
 }
 
 /**
- * Visible si es diaria, o si nunca se registro, o si ya paso el intervalo
- * desde la ultima fecha en que se registro (no calendario fijo).
+ * Visible si es diaria, si nunca se registro, o si ya paso el intervalo
+ * desde la ultima vez que se registro (no un dia fijo).
  */
-export function esCampoVisible(
-  frecuencia: Frecuencia,
-  fechaActual: string,
-  ultimaFecha: string | null,
-): boolean {
+export function esCampoVisible(frecuencia: Frecuencia, fechaActual: string, ultimaFecha: string | null): boolean {
   if (frecuencia === "diaria") return true;
   if (frecuencia === "eventual") return false;
   if (!ultimaFecha) return true;
@@ -157,18 +39,31 @@ export function esCampoVisible(
   return diasEntre(ultimaFecha, fechaActual) >= intervalo;
 }
 
-export function ultimaFechaParametroQuimico(
-  registros: RegistroDiario[],
-  campoId: string,
-  fechaActual: string,
-): string | null {
-  const anteriores = registros
-    .filter((r) => r.fecha < fechaActual)
-    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+/** Valor de un dato periodico: presion, caudal y clorador viven en condiciones; el resto en calidadQuimica. */
+export function valorPeriodico(r: RegistroDiario, id: string): number | boolean | null {
+  if (id === "presionTrabajo" || id === "caudalFlujometro" || id === "cloradorFuncionando") {
+    return r.condiciones[id] ?? null;
+  }
+  const v = r.calidadQuimica[id as keyof RegistroDiario["calidadQuimica"]];
+  return typeof v === "number" ? v : null;
+}
 
-  for (const r of anteriores) {
-    const valor = r.calidadQuimica[campoId as keyof typeof r.calidadQuimica];
-    if (typeof valor === "number") return r.fecha;
+function anteriores(registros: RegistroDiario[], fechaActual: string) {
+  return registros.filter((r) => r.fecha < fechaActual).sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+
+export function ultimaFechaParametro(registros: RegistroDiario[], id: string, fechaActual: string): string | null {
+  return anteriores(registros, fechaActual).find((r) => valorPeriodico(r, id) !== null)?.fecha ?? null;
+}
+
+/** Ultimo valor numerico registrado hasta la fecha (incluida). Para Langelier con datos de la semana. */
+export function ultimoValorPeriodico(registros: RegistroDiario[], id: string, fechaActual: string): number | null {
+  const hasta = registros
+    .filter((r) => r.fecha <= fechaActual)
+    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+  for (const r of hasta) {
+    const v = valorPeriodico(r, id);
+    if (typeof v === "number") return v;
   }
   return null;
 }
@@ -179,14 +74,7 @@ export function ultimaFechaCheckbox(
   campoId: string,
   fechaActual: string,
 ): string | null {
-  const anteriores = registros
-    .filter((r) => r.fecha < fechaActual)
-    .sort((a, b) => b.fecha.localeCompare(a.fecha));
-
-  for (const r of anteriores) {
-    if (r[grupo][campoId]) return r.fecha;
-  }
-  return null;
+  return anteriores(registros, fechaActual).find((r) => r[grupo][campoId])?.fecha ?? null;
 }
 
 export function filtrarCamposPorVencimiento(
@@ -198,231 +86,167 @@ export function filtrarCamposPorVencimiento(
   return campos.filter((campo) => {
     if (campo.frecuencia === "diaria") return true;
     if (campo.frecuencia === "eventual") return false;
-
     const ultima =
       tipo === "parametro"
-        ? ultimaFechaParametroQuimico(registros, campo.id, fechaActual)
+        ? ultimaFechaParametro(registros, campo.id, fechaActual)
         : ultimaFechaCheckbox(registros, tipo, campo.id, fechaActual);
-
     return esCampoVisible(campo.frecuencia, fechaActual, ultima);
   });
 }
 
+/**
+ * Datos semanales que tocan hoy. En cubiertas la temperatura del agua es diaria (va con las mediciones);
+ * el acido cianurico solo aplica con cloro en pastillas o estanque cubierto.
+ */
 export function parametrosPeriodicosVisibles(
   fechaActual: string,
   registros: RegistroDiario[],
+  inst?: Instalacion,
 ): CampoDefinicion[] {
-  return filtrarCamposPorVencimiento(PARAMETROS_PERIODICOS, fechaActual, registros, "parametro");
+  const aplicables = PARAMETROS_PERIODICOS.filter((c) => {
+    if (!inst) return true;
+    if (c.id === "temperatura") return inst.presentacion !== "cubierta";
+    if (c.id === "acidoCianurico") return aplicaCianurico(inst);
+    return true;
+  });
+  return filtrarCamposPorVencimiento(aplicables, fechaActual, registros, "parametro");
 }
 
-/** Motivos de ajuste disparados por lecturas fuera de rango. */
-export function motivosAjustePorLectura(
-  registro: RegistroDiario,
-  tipo: TipoEstructura = "IA",
-  categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = PERFIL_RES234,
-): MotivoAjuste[] {
-  const motivos = new Set<MotivoAjuste>();
-  const momentos: MomentoDia[] = ["manana", "mediodia", "tarde"];
-  const rangos = obtenerRangos({ tipoEstructura: tipo, categoria }, null, catalogo);
-  if (Object.keys(rangos).length === 0) return [];
-
-  for (const momento of momentos) {
-    const ph = registro.calidadQuimica.ph[momento];
-    if (ph !== null && fueraRango(ph, "ph", tipo, categoria, catalogo)) {
-      if (ph > (rangos.ph?.max ?? 8)) motivos.add("phAlto");
-      if (ph < (rangos.ph?.min ?? 7.2)) motivos.add("phBajo");
-    }
-
-    const cloro = registro.calidadQuimica.cloroLibre[momento];
-    if (cloro !== null && fueraRango(cloro, "cloroLibre", tipo, categoria, catalogo)) {
-      motivos.add("cloro");
-    }
-
-    const combinado = registro.calidadQuimica.cloroCombinado[momento];
-    if (
-      combinado !== null &&
-      fueraRango(combinado, "cloroCombinado", tipo, categoria, catalogo)
-    ) {
-      motivos.add("cloraminas");
-    }
+/** Guia de ajuste: que tipo de producto toca (las dosis siguen pendientes en el documento). */
+export function sugerenciaAjuste(
+  parametro: string,
+  valor: number | null,
+  rango: RangoLegal | undefined,
+  inst: Instalacion,
+): string | null {
+  if (valor === null || !rango || !fueraDeRango(valor, rango)) return null;
+  const bajo = rango.min !== undefined && valor < rango.min;
+  switch (parametro) {
+    case "cloroLibre":
+      if (!bajo) return "Cloro alto: neutralizador, o esperar sin dosificar.";
+      return inst.operacion.desinfectante === "cloracion_salina"
+        ? "Cloro bajo: subir la produccion del clorador."
+        : "Cloro bajo: dosificar cloro.";
+    case "ph":
+      return bajo ? "pH bajo: elevador de pH." : "pH alto: acido (reductor de pH).";
+    case "acidoCianurico":
+      return "Cianurico alto: reponer agua.";
+    case "alcalinidadTotal":
+      return bajo ? "Alcalinidad baja: elevador de alcalinidad." : "Alcalinidad alta: reductor de alcalinidad.";
+    case "durezaCalcica":
+      return bajo ? "Dureza baja: elevador de calcio." : "Dureza alta: reponer agua.";
+    default:
+      return null;
   }
-
-  const turbidez = registro.calidadQuimica.turbidez;
-  if (turbidez !== null && fueraRango(turbidez, "turbidez", tipo, categoria, catalogo)) {
-    motivos.add("coagulante");
-  }
-
-  const cianurico = registro.calidadQuimica.acidoCianurico;
-  if (
-    cianurico !== null &&
-    fueraRango(cianurico, "acidoCianurico", tipo, categoria, catalogo)
-  ) {
-    motivos.add("cianurico");
-  }
-
-  return [...motivos];
 }
 
-export function debeMostrarAjustes(
-  registro: RegistroDiario,
-  tipo: TipoEstructura = "IA",
-  categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = PERFIL_RES234,
-): boolean {
-  return (
-    registro.ajustes.huboDosificacion ||
-    motivosAjustePorLectura(registro, tipo, categoria, catalogo).length > 0
+/** Ultimo registro que firma el dia: el cierre si abrio al publico, el inicio si no. */
+export function faseFinal(registro: RegistroDiario, inst: Instalacion): FaseOperacion {
+  return diaConPublico(inst, registro) ? "cierre" : "inicio";
+}
+
+export function faseDesbloqueada(registro: RegistroDiario, fase: FaseOperacion, inst: Instalacion): boolean {
+  if (fase === "inicio") return true;
+  return registro.progreso.inicio && diaConPublico(inst, registro);
+}
+
+export function siguienteFaseDisponible(registro: RegistroDiario, inst: Instalacion): FaseOperacion {
+  return registro.progreso.inicio && diaConPublico(inst, registro) ? "cierre" : "inicio";
+}
+
+function falta(cond: boolean, id: string, mensaje: string, errores: ErrorValidacion[]) {
+  if (cond) errores.push({ id, mensaje });
+}
+
+function medicion(registro: RegistroDiario, slot: "inicio" | "cierre", errores: ErrorValidacion[]) {
+  const q = registro.calidadQuimica;
+  falta(q.ph[slot] === null, `ph-${slot}`, `Falta pH (${slot}).`, errores);
+  falta(q.cloroLibre[slot] === null, `cloroLibre-${slot}`, `Falta cloro residual libre (${slot}).`, errores);
+  falta(q.cloroTotal[slot] === null, `cloroTotal-${slot}`, `Falta cloro total (${slot}).`, errores);
+  const libre = q.cloroLibre[slot];
+  const total = q.cloroTotal[slot];
+  falta(
+    libre !== null && total !== null && total < libre,
+    `cloroTotal-${slot}`,
+    `El cloro total no puede ser menor que el libre (${slot}).`,
+    errores,
   );
+}
+
+function revisionItems(
+  valores: Record<string, string | null>,
+  registro: RegistroDiario,
+  prefijo: string,
+  errores: ErrorValidacion[],
+) {
+  for (const [id, valor] of Object.entries(valores)) {
+    falta(!valor, `${prefijo}-${id}`, `Complete la revision: ${id}.`, errores);
+    falta(valor === "no_aceptable" && !registro.fallas[id], `${prefijo}-${id}`, `Indique que pasa con: ${id}.`, errores);
+  }
 }
 
 export function validarFase(
   registro: RegistroDiario,
   fase: FaseOperacion,
-  historial: RegistroDiario[] = [],
-  tipo: TipoEstructura = "IA",
-  categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = PERFIL_RES234,
+  historial: RegistroDiario[],
+  inst: Instalacion,
 ): ErrorValidacion[] {
   const errores: ErrorValidacion[] = [];
+  const cubierta = inst.presentacion === "cubierta";
 
-  if (fase === "apertura") {
-    if (!registro.condiciones.horaInicio) {
-      errores.push({ id: "horaInicio", mensaje: "Falta la hora de apertura." });
+  if (fase === "inicio") {
+    falta(!registro.operadorId && !registro.salvavidasId, "responsable", "Indique quien registra (piscinero o salvavidas).", errores);
+    (["color", "olor", "materiaFlotante", "transparencia"] as const).forEach((c) =>
+      falta(!registro.calidadFisica[c], `fisica-${c}`, `Falta la observacion fisica: ${c}.`, errores),
+    );
+    medicion(registro, "inicio", errores);
+    falta(registro.calidadQuimica.potencialOxidacion.inicio === null, "orp-inicio", "Falta ORP.", errores);
+    if (cubierta) {
+      falta(registro.calidadQuimica.temperatura === null, "temperatura", "Falta temperatura del agua.", errores);
+      falta(registro.condiciones.temperaturaAire === null, "temperaturaAire", "Falta temperatura del aire.", errores);
+      falta(registro.condiciones.humedadRelativa === null, "humedadRelativa", "Falta humedad relativa.", errores);
+      falta(registro.condiciones.co2 === null, "co2", "Falta CO₂.", errores);
     }
-    if (!registro.operadorId && !registro.salvavidasId) {
-      errores.push({
-        id: "responsable",
-        mensaje: "Debe elegir el piscinero responsable o el salvavidas del turno.",
-      });
+    for (const campo of parametrosPeriodicosVisibles(registro.fecha, historial, inst)) {
+      falta(valorPeriodico(registro, campo.id) === null, `param-${campo.id}`, `Hoy toca registrar: ${campo.label}.`, errores);
     }
-    (["color", "materiaFlotante", "olor", "transparencia"] as const).forEach((campo) => {
-      if (!registro.calidadFisica[campo]) {
-        errores.push({ id: `fisica-${campo}`, mensaje: `Falta la observacion fisica: ${campo}.` });
-      }
-    });
-    for (const [id, valor] of Object.entries(registro.dispositivosSeguridad)) {
-      if (!valor) {
-        errores.push({
-          id: `seg-${id}`,
-          mensaje: `Complete la revision de seguridad: ${id}.`,
-        });
-      }
-    }
-    errores.push(...medicionSlotCompleta(registro, "manana"));
-    for (const campo of parametrosPeriodicosVisibles(registro.fecha, historial)) {
-      const valor = registro.calidadQuimica[campo.id as keyof typeof registro.calidadQuimica];
-      if (typeof valor !== "number") {
-        errores.push({
-          id: `param-${campo.id}`,
-          mensaje: `Hoy corresponde registrar: ${campo.label}.`,
-        });
-      }
-    }
-    errores.push(...erroresAjustes(registro, tipo, categoria, catalogo));
-  }
-
-  if (fase === "mediodia") {
-    if (!registro.progreso.apertura) {
-      errores.push({ id: "orden", mensaje: "Complete y guarde la apertura antes del mediodia." });
-    }
-    errores.push(...medicionSlotCompleta(registro, "mediodia"));
-    errores.push(...erroresAjustes(registro, tipo, categoria, catalogo));
-    errores.push(...erroresFecal(registro));
-  }
-
-  if (fase === "tarde") {
-    if (!registro.progreso.mediodia) {
-      errores.push({ id: "orden", mensaje: "Complete y guarde el mediodia antes de la tarde." });
-    }
-    errores.push(...medicionSlotCompleta(registro, "tarde"));
-    errores.push(...erroresAjustes(registro, tipo, categoria, catalogo));
-    errores.push(...erroresFecal(registro));
+    falta(
+      !registro.noAplicoProductos && !registro.productosAplicados.some((p) => p.fase === "inicio"),
+      "productos",
+      "Registre los productos aplicados o marque \"No apliqué productos\".",
+      errores,
+    );
+    revisionItems(registro.dispositivosSeguridad, registro, "seg", errores);
+    revisionItems(registro.otrosElementos, registro, "otro", errores);
   }
 
   if (fase === "cierre") {
-    if (!registro.progreso.apertura || !registro.progreso.mediodia || !registro.progreso.tarde) {
-      errores.push({
-        id: "orden",
-        mensaje: "Debe completar apertura, mediodia y tarde antes del cierre.",
-      });
+    falta(!registro.progreso.inicio, "orden", "No se firma el cierre sin el inicio del mismo dia.", errores);
+    falta(!diaConPublico(inst, registro), "orden", "Hoy no abre al publico: el dia solo lleva inicio.", errores);
+    medicion(registro, "cierre", errores);
+    falta(registro.condiciones.numeroBanistas === null, "banistas", "Falta el numero de bañistas.", errores);
+    falta(registro.reposicion.hubo === null, "reposicion", "Indique si se repuso agua hoy.", errores);
+    falta(registro.reposicion.hubo === true && registro.reposicion.valor === null, "reposicion", "Falta el dato de agua de reposicion.", errores);
+    for (const eq of inst.operacion.equipos.filter((e) => e.registraHoras)) {
+      falta(
+        registro.horasEquipos[eq.id] === null || registro.horasEquipos[eq.id] === undefined,
+        `horas-${eq.id}`,
+        `Faltan las horas de operacion: ${eq.nombre}.`,
+        errores,
+      );
     }
-    if (!registro.condiciones.horaFinal) {
-      errores.push({ id: "horaFinal", mensaje: "Falta la hora final de cierre." });
-    }
-    if (!registro.evaluacionEstanque) {
-      errores.push({
-        id: "evaluacion",
-        mensaje: "Indique si el estanque esta apto o no apto para el servicio.",
-      });
-    }
-    errores.push(...erroresAjustes(registro, tipo, categoria, catalogo));
-    errores.push(...erroresFecal(registro));
-  }
-
-  return errores;
-}
-
-/** Validacion completa del dia (todas las fases). */
-export function validarRegistroObligatorio(
-  registro: RegistroDiario,
-  historial: RegistroDiario[] = [],
-  tipo: TipoEstructura = "IA",
-  categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = PERFIL_RES234,
-): ErrorValidacion[] {
-  const errores: ErrorValidacion[] = [];
-  for (const fase of ORDEN_FASES) {
-    const simulado = {
-      ...registro,
-      progreso: { apertura: true, mediodia: true, tarde: true, cierre: false },
-    };
-    const parcial = validarFase(simulado, fase, historial, tipo, categoria, catalogo).filter(
-      (e) => e.id !== "orden",
+    const hora = registro.condiciones.horaFinal;
+    falta(
+      Boolean(hora) && !dentroDeFranja(inst, registro.fecha, hora) && !registro.motivoFueraFranja.trim(),
+      "motivoFueraFranja",
+      "El cierre esta fuera de la franja de maxima ocupacion: escriba el motivo.",
+      errores,
     );
-    errores.push(...parcial);
   }
+
+  if (fase === faseFinal(registro, inst)) {
+    falta(!registro.firmaOperador, "firma", "Falta la firma de quien registra.", errores);
+  }
+
   return errores;
 }
-
-export function validarParaFirmar(
-  registro: RegistroDiario,
-  historial: RegistroDiario[] = [],
-  tipo: TipoEstructura = "IA",
-  categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = PERFIL_RES234,
-): ErrorValidacion[] {
-  const errores = validarFase(registro, "cierre", historial, tipo, categoria, catalogo);
-  if (!registro.firmaOperador) {
-    errores.push({ id: "firma", mensaje: "La firma del operador es obligatoria para cerrar el dia." });
-  }
-  return errores;
-}
-
-export function siguienteFaseDisponible(registro: RegistroDiario): FaseOperacion {
-  if (!registro.progreso.apertura) return "apertura";
-  if (!registro.progreso.mediodia) return "mediodia";
-  if (!registro.progreso.tarde) return "tarde";
-  return "cierre";
-}
-
-export function faseDesbloqueada(registro: RegistroDiario, fase: FaseOperacion): boolean {
-  if (fase === "apertura") return true;
-  if (fase === "mediodia") return registro.progreso.apertura;
-  if (fase === "tarde") return registro.progreso.mediodia;
-  return registro.progreso.tarde;
-}
-
-export const MOTIVO_AJUSTE_LABEL: Record<MotivoAjuste, string> = {
-  cloro: "Cloro residual",
-  phAlto: "Acido / reductor de pH",
-  phBajo: "Base / elevador de pH",
-  cloraminas: "Tratamiento de cloraminas",
-  cianurico: "Acido cianurico",
-  dureza: "Dureza calcica",
-  coagulante: "Coagulante (turbidez)",
-  conductividad: "Conductividad",
-  color: "Color",
-};
-
-export { FASE_A_SLOT };

@@ -138,7 +138,9 @@ export default function HistorialPage() {
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {registros.map((r) => {
-            const operador = data?.establecimiento.operadores.find((o) => o.id === r.operadorId);
+            const operador =
+              data?.establecimiento.operadores.find((o) => o.id === r.operadorId) ??
+              data?.establecimiento.salvavidas.find((s) => s.id === r.salvavidasId);
             const laboresCompletadas = Object.values(r.labores).filter(Boolean).length;
             const totalLabores = Object.keys(r.labores).length;
             const alertas = evaluarRegistro(
@@ -163,10 +165,13 @@ export default function HistorialPage() {
                     </span>
                   </div>
                   <p className="mt-1 text-sm text-[var(--muted)]">
-                    Operador: {operador?.nombre || "Sin asignar"}
+                    Registró: {operador?.nombre || "Sin asignar"}
+                    {r.abiertoAlPublico === false ? " · Sin servicio al público" : ""}
+                    {r.evaluacionEstanque === "no_apto" ? " · No apto" : ""}
+                    {r.tardio?.inicio || r.tardio?.cierre ? " · Tardío" : ""}
                     {alertas > 0 ? ` · ${alertas} alerta(s)` : ""}
                     {r.estadoDia === "cerrado" || r.firmaOperador
-                      ? " · Cerrado"
+                      ? " · Completo"
                       : " · En progreso"}
                   </p>
                   <p className="text-xs text-[var(--muted)]">

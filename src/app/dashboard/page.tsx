@@ -111,7 +111,7 @@ function Dashboard({ metrics }: { metrics: DashboardMetrics }) {
     ? { valor: "Cerrado", detalle: "Dia firmado y bloqueado", tono: "ok" as const }
     : hoyEstado.existe
       ? {
-          valor: `${hoyEstado.fasesCompletadas}/4`,
+          valor: `${hoyEstado.fasesCompletadas}/${hoyEstado.fasesTotal}`,
           detalle: hoyEstado.siguienteFase ? `Sigue: ${hoyEstado.siguienteFase}` : "Momentos registrados",
           tono: "neutral" as const,
         }
@@ -235,11 +235,11 @@ function Dashboard({ metrics }: { metrics: DashboardMetrics }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 lg:gap-6">
         <Card title="Progreso del dia">
           <Donut
-            centro={`${hoyEstado.fasesCompletadas}/4`}
+            centro={`${hoyEstado.fasesCompletadas}/${hoyEstado.fasesTotal}`}
             sub="momentos"
             datos={[
               { name: "Completados", value: hoyEstado.fasesCompletadas, color: BLUE },
-              { name: "Pendientes", value: 4 - hoyEstado.fasesCompletadas, color: GRAY },
+              { name: "Pendientes", value: hoyEstado.fasesTotal - hoyEstado.fasesCompletadas, color: GRAY },
             ]}
           />
         </Card>
@@ -611,7 +611,7 @@ function MedicionesHoy({ metrics }: { metrics: DashboardMetrics }) {
     { label: "Cloro comb.", key: "cloroCombinado", digits: 2, fuera: (v) => v > rangos.cloroCombinadoMax },
   ];
   const momentos = metrics.medicionesHoy;
-  const titulos = { manana: "Apert.", mediodia: "Medio.", tarde: "Tarde" };
+  const titulos = { inicio: "Inicio", cierre: "Cierre", verificacion: "Verif." };
 
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--border)]">

@@ -15,19 +15,19 @@ import type {
   ValoresPorMomento,
   ZonaHumeda,
 } from "./types";
-import { DISPOSITIVOS_SEGURIDAD, LABORES_OPERACION, MANTENIMIENTO_REPARACIONES } from "./fields";
+import { DISPOSITIVOS_SEGURIDAD, LABORES_OPERACION, MANTENIMIENTO_REPARACIONES, OTROS_ELEMENTOS } from "./fields";
 import { defaultOperacion } from "./operacion";
 
 function valoresPorMomento(): ValoresPorMomento {
-  return { manana: null, mediodia: null, tarde: null };
+  return { inicio: null, cierre: null, verificacion: null };
 }
 
 function checkboxesFromFields(fields: { id: string }[]): Record<string, boolean> {
   return Object.fromEntries(fields.map((f) => [f.id, false]));
 }
 
-function dispositivosVacios(): Record<string, ValorAceptable | null> {
-  return Object.fromEntries(DISPOSITIVOS_SEGURIDAD.map((d) => [d.id, null]));
+function aceptablesVacios(fields: { id: string }[]): Record<string, ValorAceptable | null> {
+  return Object.fromEntries(fields.map((d) => [d.id, null]));
 }
 
 export function horaActual(): string {
@@ -36,11 +36,11 @@ export function horaActual(): string {
 }
 
 export function defaultProgreso(): ProgresoDia {
-  return { apertura: false, mediodia: false, tarde: false, cierre: false };
+  return { inicio: false, cierre: false };
 }
 
 export function defaultHorasFase(): HorasFase {
-  return { apertura: "", mediodia: "", tarde: "", cierre: "" };
+  return { inicio: "", cierre: "" };
 }
 
 export function defaultEstablecimiento(id = crypto.randomUUID()): Establecimiento {
@@ -166,6 +166,9 @@ export function defaultCondiciones(autoInicio = false): CondicionesOperacion {
     volumenAguaSuministrada: null,
     velocidadFlujo: null,
     periodoRecirculacion: null,
+    co2: null,
+    caudalFlujometro: null,
+    cloradorFuncionando: null,
   };
 }
 
@@ -187,6 +190,7 @@ export function defaultCalidadQuimica(): CalidadQuimica {
     conductividad: null,
     cloroLibre: valoresPorMomento(),
     cloroCombinado: valoresPorMomento(),
+    cloroTotal: valoresPorMomento(),
     cloruros: null,
     acidoCianurico: null,
     alcalinidadTotal: null,
@@ -244,11 +248,22 @@ export function createRegistroDiario(fecha: string, instalacionId: string): Regi
   const hora = horaActual();
   return {
     id: crypto.randomUUID(),
+    abiertoAlPublico: null,
+    tardio: { inicio: false, cierre: false },
+    motivoFueraFranja: "",
+    productosAplicados: [],
+    noAplicoProductos: false,
+    otrosElementos: aceptablesVacios(OTROS_ELEMENTOS),
+    fallas: {},
+    horasEquipos: {},
+    reposicion: { hubo: null, valor: null, m3: null },
+    lavadoFiltroHora: "",
+    mantenimientoPor: {},
     instalacionId,
     fecha,
     estadoDia: "en_progreso",
     progreso: defaultProgreso(),
-    horasFase: { ...defaultHorasFase(), apertura: hora },
+    horasFase: { ...defaultHorasFase(), inicio: hora },
     operadorId: "",
     salvavidasId: "",
     condiciones: { ...defaultCondiciones(false), horaInicio: hora },
@@ -257,7 +272,7 @@ export function createRegistroDiario(fecha: string, instalacionId: string): Regi
     calidadMicrobiologica: defaultCalidadMicrobiologica(),
     indices: defaultIndices(),
     ajustes: defaultAjustes(),
-    dispositivosSeguridad: dispositivosVacios(),
+    dispositivosSeguridad: aceptablesVacios(DISPOSITIVOS_SEGURIDAD),
     evaluacionEstanque: null,
     labores: checkboxesFromFields(LABORES_OPERACION),
     mantenimiento: checkboxesFromFields(MANTENIMIENTO_REPARACIONES),
@@ -271,10 +286,42 @@ export function createRegistroDiario(fecha: string, instalacionId: string): Regi
   };
 }
 
+type Legado = Record<string, unknown> | undefined;
+
+/**
+ * Registros de antes de la etapa 3 (apertura/mediodia/tarde): la apertura pasa a ser el inicio
+ * y la ultima medicion del dia (tarde, o mediodia si no hay tarde) pasa a ser el cierre.
+ */
+function migrarMomentos(v: Legado): Partial<ValoresPorMomento> | undefined {
+  if (!v || !("manana" in v)) return v as Partial<ValoresPorMomento> | undefined;
+  const n = (x: unknown) => (typeof x === "number" ? x : null);
+  return { inicio: n(v.manana), cierre: n(v.tarde) ?? n(v.mediodia), verificacion: null };
+}
+
+function migrarFases<T extends ProgresoDia | HorasFase>(v: Legado): Partial<T> | undefined {
+  if (!v || !("apertura" in v)) return v as Partial<T> | undefined;
+  return { inicio: v.apertura, cierre: v.cierre } as Partial<T>;
+}
+
 export function mergeRegistro(
-  partial: Partial<RegistroDiario> & { fecha: string },
+  partialRaw: Partial<RegistroDiario> & { fecha: string },
   instalacionIdFallback: string,
 ): RegistroDiario {
+  const q = partialRaw.calidadQuimica as unknown as Record<string, Legado> | undefined;
+  const partial: Partial<RegistroDiario> & { fecha: string } = {
+    ...partialRaw,
+    progreso: migrarFases<ProgresoDia>(partialRaw.progreso as unknown as Legado) as ProgresoDia,
+    horasFase: migrarFases<HorasFase>(partialRaw.horasFase as unknown as Legado) as HorasFase,
+    calidadQuimica: q
+      ? ({
+          ...q,
+          ph: migrarMomentos(q.ph),
+          cloroLibre: migrarMomentos(q.cloroLibre),
+          cloroCombinado: migrarMomentos(q.cloroCombinado),
+          potencialOxidacion: migrarMomentos(q.potencialOxidacion),
+        } as unknown as CalidadQuimica)
+      : undefined,
+  };
   const instalacionId = partial.instalacionId || instalacionIdFallback;
   const base = createRegistroDiario(partial.fecha, instalacionId);
   const cerrado =
@@ -303,7 +350,11 @@ export function mergeRegistro(
         ...base.calidadQuimica.cloroCombinado,
         ...partial.calidadQuimica?.cloroCombinado,
       },
+      cloroTotal: { ...base.calidadQuimica.cloroTotal, ...partial.calidadQuimica?.cloroTotal },
     },
+    tardio: { ...base.tardio, ...partial.tardio },
+    reposicion: { ...base.reposicion, ...partial.reposicion },
+    otrosElementos: { ...base.otrosElementos, ...partial.otrosElementos },
     calidadMicrobiologica: {
       ...base.calidadMicrobiologica,
       ...partial.calidadMicrobiologica,

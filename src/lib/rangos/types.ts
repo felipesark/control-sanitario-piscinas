@@ -72,6 +72,8 @@ export interface ContextoRango {
   categoria: CategoriaInstalacion | null;
   /** Estanque cubierto: acido cianurico debe ser 0. */
   cubierta?: boolean;
+  /** Aforo calculado; bañistas por encima es factor critico. */
+  aforo?: number | null;
 }
 
 export type PackRangos = Partial<Record<ParametroRango, RangoLegal>>;

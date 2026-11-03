@@ -105,6 +105,9 @@ export function getSampleAppData(): AppData {
     volumenAguaSuministrada: 2,
     velocidadFlujo: 0.4,
     periodoRecirculacion: 6,
+    co2: null,
+    caudalFlujometro: 1800,
+    cloradorFuncionando: true,
   };
   registroHoy.calidadFisica = {
     color: "aceptable",
@@ -112,9 +115,10 @@ export function getSampleAppData(): AppData {
     olor: "aceptable",
     transparencia: "aceptable",
   };
-  registroHoy.calidadQuimica.ph = { manana: 7.4, mediodia: 7.5, tarde: 7.3 };
-  registroHoy.calidadQuimica.cloroLibre = { manana: 1.8, mediodia: 1.6, tarde: 1.5 };
-  registroHoy.calidadQuimica.cloroCombinado = { manana: 0.2, mediodia: 0.2, tarde: 0.3 };
+  registroHoy.calidadQuimica.ph = { inicio: 7.1, cierre: 7.2, verificacion: null };
+  registroHoy.calidadQuimica.cloroLibre = { inicio: 3.0, cierre: 2.6, verificacion: null };
+  registroHoy.calidadQuimica.cloroTotal = { inicio: 3.2, cierre: 2.8, verificacion: null };
+  registroHoy.calidadQuimica.cloroCombinado = { inicio: 0.2, cierre: 0.2, verificacion: null };
   registroHoy.calidadQuimica.turbidez = 2;
   registroHoy.calidadQuimica.temperatura = 26;
   registroHoy.labores.limpiezaMaterialFlotante = true;

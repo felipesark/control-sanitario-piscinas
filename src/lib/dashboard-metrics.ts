@@ -7,7 +7,9 @@ import {
   filtrarCamposPorVencimiento,
   ORDEN_FASES,
   parametrosPeriodicosVisibles,
+  valorPeriodico,
 } from "./registro-rules";
+import { diaConPublico } from "./operacion";
 
 export interface SerieCalidad {
   fecha: string;
@@ -73,6 +75,7 @@ export interface DashboardMetrics {
     cerrado: boolean;
     fases: Record<FaseOperacion, boolean>;
     fasesCompletadas: number;
+    fasesTotal: number;
     siguienteFase: FaseOperacion | null;
   };
   seguridad: { aceptable: number; noAceptable: number; sinRegistrar: number };
@@ -93,9 +96,7 @@ export interface DashboardMetrics {
 }
 
 const FASE_TEXTO: Record<FaseOperacion, string> = {
-  apertura: "Apertura",
-  mediodia: "Mediodia",
-  tarde: "Tarde",
+  inicio: "Inicio del dia",
   cierre: "Cierre y firma",
 };
 
@@ -130,13 +131,9 @@ function toSerie(registro: RegistroDiario, alertas: number): SerieCalidad {
   return {
     fecha: registro.fecha,
     label: formatFechaLegible(registro.fecha).slice(0, 5),
-    ph: ultimoValor(q.ph.tarde, q.ph.mediodia, q.ph.manana),
-    cloro: ultimoValor(q.cloroLibre.tarde, q.cloroLibre.mediodia, q.cloroLibre.manana),
-    cloroCombinado: ultimoValor(
-      q.cloroCombinado.tarde,
-      q.cloroCombinado.mediodia,
-      q.cloroCombinado.manana,
-    ),
+    ph: ultimoValor(q.ph.verificacion, q.ph.cierre, q.ph.inicio),
+    cloro: ultimoValor(q.cloroLibre.verificacion, q.cloroLibre.cierre, q.cloroLibre.inicio),
+    cloroCombinado: ultimoValor(q.cloroCombinado.verificacion, q.cloroCombinado.cierre, q.cloroCombinado.inicio),
     turbidez: q.turbidez,
     temperatura: q.temperatura,
     banistas: registro.condiciones.numeroBanistas,
@@ -151,6 +148,7 @@ export function buildDashboardMetrics(data: AppData, dias = 14): DashboardMetric
     tipoEstructura: activa.tipoEstructura as TipoEstructura,
     categoria: activa.categoria,
     cubierta: activa.presentacion === "cubierta",
+    aforo: activa.maximoBanistas,
   };
   const catalogo = data.rangosCatalogo;
   const r = obtenerRangos(ctx, null, catalogo);
@@ -182,8 +180,11 @@ export function buildDashboardMetrics(data: AppData, dias = 14): DashboardMetric
 
   const fases: Record<FaseOperacion, boolean> = registroHoy
     ? { ...registroHoy.progreso }
-    : { apertura: false, mediodia: false, tarde: false, cierre: false };
-  const siguienteFase = ORDEN_FASES.find((f) => !fases[f]) ?? null;
+    : { inicio: false, cierre: false };
+  const fasesDelDia = diaConPublico(activa, registroHoy ?? { fecha: hoy, abiertoAlPublico: null })
+    ? ORDEN_FASES
+    : (["inicio"] as FaseOperacion[]);
+  const siguienteFase = fasesDelDia.find((f) => !fases[f]) ?? null;
 
   const seguridad = { aceptable: 0, noAceptable: 0, sinRegistrar: 0 };
   for (const d of DISPOSITIVOS_SEGURIDAD) {
@@ -205,9 +206,8 @@ export function buildDashboardMetrics(data: AppData, dias = 14): DashboardMetric
       detalle: registroHoy ? "Siguiente momento del dia" : "El dia aun no se ha iniciado",
     });
   }
-  for (const campo of parametrosPeriodicosVisibles(hoy, delLibro)) {
-    const valor = registroHoy?.calidadQuimica[campo.id as keyof RegistroDiario["calidadQuimica"]];
-    if (typeof valor !== "number") {
+  for (const campo of parametrosPeriodicosVisibles(hoy, delLibro, activa)) {
+    if (!registroHoy || valorPeriodico(registroHoy, campo.id) === null) {
       pendientes.push({ id: `param-${campo.id}`, tipo: "parametro", texto: campo.label, frecuencia: campo.frecuencia });
     }
   }
@@ -222,7 +222,7 @@ export function buildDashboardMetrics(data: AppData, dias = 14): DashboardMetric
     .reverse()
     .slice(0, 8);
 
-  const medicionesHoy: MedicionMomento[] = (["manana", "mediodia", "tarde"] as MomentoDia[]).map(
+  const medicionesHoy: MedicionMomento[] = (["inicio", "cierre", "verificacion"] as MomentoDia[]).map(
     (momento) => ({
       momento,
       ph: registroHoy?.calidadQuimica.ph[momento] ?? null,
@@ -277,7 +277,8 @@ export function buildDashboardMetrics(data: AppData, dias = 14): DashboardMetric
       existe: registroHoy !== null,
       cerrado: registroHoy?.estadoDia === "cerrado",
       fases,
-      fasesCompletadas: ORDEN_FASES.filter((f) => fases[f]).length,
+      fasesCompletadas: fasesDelDia.filter((f) => fases[f]).length,
+      fasesTotal: fasesDelDia.length,
       siguienteFase,
     },
     seguridad,

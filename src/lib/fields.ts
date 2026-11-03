@@ -5,46 +5,38 @@ export interface CampoDefinicion {
   label: string;
   frecuencia: Frecuencia;
   unidad?: string;
-  tipo: "numero" | "texto" | "aceptable" | "checkbox" | "momento";
+  tipo: "numero" | "texto" | "aceptable" | "checkbox" | "momento" | "sino";
   grupo: string;
   nota?: string;
 }
 
+/**
+ * Bitacora de labores (Anexo A). No condiciona el cumplimiento ni impide firmar.
+ * Grupo "Diarias" y "Opcionales" salen en el cierre; "Semanales" en el primer registro del dia en que tocan.
+ */
 export const LABORES_OPERACION: CampoDefinicion[] = [
-  { id: "limpiezaMaterialFlotante", label: "Limpieza de material flotante", frecuencia: "diaria", tipo: "checkbox", grupo: "Labores" },
-  { id: "limpiezaFondo", label: "Limpieza de fondo", frecuencia: "diaria", tipo: "checkbox", grupo: "Labores" },
-  { id: "cepillado", label: "Cepillado", frecuencia: "semanal", tipo: "checkbox", grupo: "Labores" },
-  { id: "aspirado", label: "Aspirado", frecuencia: "diaria", tipo: "checkbox", grupo: "Labores" },
-  { id: "limpiezaParedes", label: "Limpieza de paredes", frecuencia: "semanal", tipo: "checkbox", grupo: "Labores" },
-  { id: "vaciado", label: "Vaciado (cuando se requiera)", frecuencia: "eventual", tipo: "checkbox", grupo: "Labores" },
-  { id: "limpiezaDesinfeccion", label: "Limpieza y desinfeccion", frecuencia: "semanal", tipo: "checkbox", grupo: "Labores" },
-  { id: "desnatadores", label: "Desnatadores", frecuencia: "semanal", tipo: "checkbox", grupo: "Labores" },
-  { id: "trampaCabello", label: "Trampa de cabello", frecuencia: "diaria", tipo: "checkbox", grupo: "Labores" },
-  { id: "lavadoFiltro", label: "Lavado de filtro (retrolavado)", frecuencia: "diaria", tipo: "checkbox", grupo: "Labores" },
-  { id: "lavapies", label: "Lavapies", frecuencia: "diaria", tipo: "checkbox", grupo: "Labores" },
-  { id: "duchas", label: "Duchas", frecuencia: "diaria", tipo: "checkbox", grupo: "Labores" },
-  { id: "andenes", label: "Andenes y alrededores", frecuencia: "diaria", tipo: "checkbox", grupo: "Labores" },
-  { id: "instalacionesSanitarias", label: "Instalaciones sanitarias", frecuencia: "diaria", tipo: "checkbox", grupo: "Labores" },
-  { id: "vestidores", label: "Vestidores y guardarropa", frecuencia: "semanal", tipo: "checkbox", grupo: "Labores" },
-  { id: "primerosAuxilios", label: "Local de primeros auxilios", frecuencia: "semanal", tipo: "checkbox", grupo: "Labores" },
-  { id: "productosQuimicos", label: "Local de productos quimicos", frecuencia: "semanal", tipo: "checkbox", grupo: "Labores" },
-  { id: "localOperacion", label: "Local de operacion", frecuencia: "semanal", tipo: "checkbox", grupo: "Labores" },
-  { id: "atracciones", label: "Atracciones recreativas acuaticas", frecuencia: "semanal", tipo: "checkbox", grupo: "Labores" },
-  { id: "bronceadores", label: "Bronceadores en la linea de flotacion", frecuencia: "semanal", tipo: "checkbox", grupo: "Labores" },
-  { id: "trampasCanastillas", label: "Trampas y canastillas", frecuencia: "diaria", tipo: "checkbox", grupo: "Labores" },
-  { id: "plaguicidas", label: "Aplicacion de plaguicidas en instalaciones anexas", frecuencia: "eventual", tipo: "checkbox", grupo: "Labores" },
+  { id: "limpiezaMaterialFlotante", label: "Limpieza de material flotante", frecuencia: "diaria", tipo: "checkbox", grupo: "Diarias" },
+  { id: "limpiezaParedes", label: "Limpieza y desinfeccion de paredes y rompeolas", frecuencia: "diaria", tipo: "checkbox", grupo: "Diarias" },
+  { id: "aspirado", label: "Aspirado del fondo", frecuencia: "diaria", tipo: "checkbox", grupo: "Diarias" },
+  { id: "trampasCanastillas", label: "Trampas y canastillas", frecuencia: "diaria", tipo: "checkbox", grupo: "Diarias" },
+  { id: "desinfeccionDesnatadores", label: "Desinfeccion de desnatadores", frecuencia: "diaria", tipo: "checkbox", grupo: "Opcionales" },
+  { id: "duchas", label: "Duchas de preinmersion", frecuencia: "diaria", tipo: "checkbox", grupo: "Opcionales" },
+  { id: "andenes", label: "Andenes perimetrales y alrededores", frecuencia: "diaria", tipo: "checkbox", grupo: "Opcionales" },
+  { id: "instalacionesSanitarias", label: "Instalaciones sanitarias", frecuencia: "diaria", tipo: "checkbox", grupo: "Opcionales" },
+  { id: "lavadoFiltro", label: "Lavado del filtro (retrolavado o lavado de cartucho)", frecuencia: "diaria", tipo: "checkbox", grupo: "Opcionales" },
+  { id: "primerosAuxilios", label: "Local de primeros auxilios", frecuencia: "semanal", tipo: "checkbox", grupo: "Semanales" },
+  { id: "productosQuimicos", label: "Local de productos quimicos", frecuencia: "semanal", tipo: "checkbox", grupo: "Semanales" },
+  { id: "localOperacion", label: "Cuarto de maquinas", frecuencia: "semanal", tipo: "checkbox", grupo: "Semanales" },
+  { id: "atracciones", label: "Atracciones acuaticas", frecuencia: "semanal", tipo: "checkbox", grupo: "Semanales" },
+  { id: "bronceadores", label: "Bronceadores o escoria en la linea de flotacion", frecuencia: "semanal", tipo: "checkbox", grupo: "Semanales" },
+  { id: "vestidores", label: "Vestidores y guardarropa", frecuencia: "semanal", tipo: "checkbox", grupo: "Semanales" },
+  { id: "desnatadores", label: "Desnatadores", frecuencia: "semanal", tipo: "checkbox", grupo: "Semanales" },
+  { id: "trampaCabello", label: "Trampa de cabellos", frecuencia: "semanal", tipo: "checkbox", grupo: "Semanales" },
 ];
 
+/** Revisiones fijas; las de cada equipo salen de su configuracion (ver revisionesDelEstanque). */
 export const MANTENIMIENTO_REPARACIONES: CampoDefinicion[] = [
-  { id: "bomba", label: "Bomba", frecuencia: "mensual", tipo: "checkbox", grupo: "Mantenimiento" },
-  { id: "motor", label: "Motor", frecuencia: "mensual", tipo: "checkbox", grupo: "Mantenimiento" },
-  { id: "valvulas", label: "Valvulas y accesorios", frecuencia: "eventual", tipo: "checkbox", grupo: "Mantenimiento" },
-  { id: "desnatadoresMant", label: "Desnatadores", frecuencia: "eventual", tipo: "checkbox", grupo: "Mantenimiento" },
-  { id: "trampaCabellosMant", label: "Trampa de cabellos", frecuencia: "eventual", tipo: "checkbox", grupo: "Mantenimiento" },
-  { id: "dosificacionQuimicos", label: "Equipos dosificacion de quimicos", frecuencia: "mensual", tipo: "checkbox", grupo: "Mantenimiento" },
-  { id: "sistemaElectrico", label: "Sistema electrico", frecuencia: "eventual", tipo: "checkbox", grupo: "Mantenimiento" },
-  { id: "revisionFiltro", label: "Revision de filtro", frecuencia: "trimestral", tipo: "checkbox", grupo: "Mantenimiento" },
-  { id: "otros", label: "Otros", frecuencia: "eventual", tipo: "checkbox", grupo: "Mantenimiento" },
+  { id: "valvulas", label: "Revision de valvulas", frecuencia: "mensual", tipo: "checkbox", grupo: "Mantenimiento" },
 ];
 
 /** Anexo A, seccion 6. Revision diaria; solo salen los instalados en el estanque. */
@@ -58,22 +50,37 @@ export const DISPOSITIVOS_SEGURIDAD: CampoDefinicion[] = [
   { id: "tapones", label: "Tapones de seguridad en las succiones de pared", frecuencia: "diaria", tipo: "aceptable", grupo: "Seguridad" },
 ];
 
-/** Parametros quimicos periodicos (visibilidad por ultima medicion). */
+/** Anexo A, seccion 7. El lavapies solo si el estanque lo tiene. */
+export const OTROS_ELEMENTOS: CampoDefinicion[] = [
+  { id: "lavapies", label: "Lavapies, con agua limpia y desinfectada", frecuencia: "diaria", tipo: "aceptable", grupo: "Otros" },
+  { id: "duchaPreinmersion", label: "Ducha de preinmersion", frecuencia: "diaria", tipo: "aceptable", grupo: "Otros" },
+  { id: "anden", label: "Anden perimetral", frecuencia: "diaria", tipo: "aceptable", grupo: "Otros" },
+  { id: "revestimiento", label: "Revestimiento del estanque (baldosin o membrana)", frecuencia: "diaria", tipo: "aceptable", grupo: "Otros" },
+  { id: "peldanos", label: "Peldaños de escaleras y pasamanos", frecuencia: "diaria", tipo: "aceptable", grupo: "Otros" },
+  { id: "tapasDesnatadores", label: "Tapas de desnatadores", frecuencia: "diaria", tipo: "aceptable", grupo: "Otros" },
+  { id: "rejillasDesnatadores", label: "Rejillas de desnatadores", frecuencia: "diaria", tipo: "aceptable", grupo: "Otros" },
+];
+
+export const MOTIVO_FALLA_LABEL = {
+  danado: "Dañado",
+  sucio: "Sucio",
+  no_funciona: "No funciona",
+  hongos: "Hongos o biopelicula",
+  otro: "Otro",
+} as const;
+
+/**
+ * Datos semanales del primer registro del dia en que tocan.
+ * Los ids de calidadQuimica se leen de ahi; presion/caudal/clorador de condiciones.
+ */
 export const PARAMETROS_PERIODICOS: CampoDefinicion[] = [
-  { id: "turbidez", label: "Turbidez (UNT)", frecuencia: "diaria", tipo: "numero", grupo: "Quimica", unidad: "UNT" },
-  { id: "temperatura", label: "Temperatura del agua (°C)", frecuencia: "diaria", tipo: "numero", grupo: "Quimica", unidad: "C" },
-  { id: "conductividad", label: "Conductividad (µS/cm)", frecuencia: "semanal", tipo: "numero", grupo: "Quimica", unidad: "µS/cm" },
-  { id: "cloruros", label: "Cloruros (mg/L Cl)", frecuencia: "mensual", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
+  { id: "presionTrabajo", label: "Presion del manometro (psi)", frecuencia: "semanal", tipo: "numero", grupo: "Equipos", unidad: "psi", nota: "Diaria opcional" },
+  { id: "caudalFlujometro", label: "Caudal del flujometro (L/min)", frecuencia: "semanal", tipo: "numero", grupo: "Equipos", unidad: "L/min" },
+  { id: "cloradorFuncionando", label: "Clorador funcionando", frecuencia: "semanal", tipo: "sino", grupo: "Equipos" },
+  { id: "temperatura", label: "Temperatura del agua (°C)", frecuencia: "semanal", tipo: "numero", grupo: "Quimica", unidad: "°C" },
   { id: "acidoCianurico", label: "Acido cianurico (mg/L)", frecuencia: "semanal", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
   { id: "alcalinidadTotal", label: "Alcalinidad total (mg/L CaCO₃)", frecuencia: "semanal", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
-  { id: "durezaCalcica", label: "Dureza calcica (mg/L CaCO₃)", frecuencia: "mensual", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
-  { id: "aluminio", label: "Aluminio (mg/L)", frecuencia: "trimestral", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
-  { id: "bromoLibre", label: "Bromo libre (mg/L)", frecuencia: "mensual", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
-  { id: "bromoTotal", label: "Bromo total (mg/L)", frecuencia: "mensual", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
-  { id: "amonioIon", label: "Amonio ion (mg/L)", frecuencia: "trimestral", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
-  { id: "cobre", label: "Cobre (mg/L)", frecuencia: "trimestral", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
-  { id: "hierro", label: "Hierro (mg/L)", frecuencia: "trimestral", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
-  { id: "plata", label: "Plata (mg/L)", frecuencia: "anual", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
+  { id: "durezaCalcica", label: "Dureza calcica (mg/L CaCO₃)", frecuencia: "semanal", tipo: "numero", grupo: "Quimica", unidad: "mg/L" },
 ];
 
 export const FRECUENCIA_LABEL: Record<Frecuencia, string> = {
@@ -86,38 +93,23 @@ export const FRECUENCIA_LABEL: Record<Frecuencia, string> = {
 };
 
 export const MOMENTO_LABEL = {
-  manana: "Apertura",
-  mediodia: "Mediodia",
-  tarde: "Tarde",
+  inicio: "Inicio",
+  cierre: "Cierre",
+  verificacion: "Verificacion",
 } as const;
 
 export const FASE_LABEL: Record<
   import("./types").FaseOperacion,
   { titulo: string; subtitulo: string }
 > = {
-  apertura: {
-    titulo: "1. Apertura",
-    subtitulo: "Antes de que entren banistas",
-  },
-  mediodia: {
-    titulo: "2. Mediodia",
-    subtitulo: "Control durante la operacion",
-  },
-  tarde: {
-    titulo: "3. Tarde",
-    subtitulo: "Antes de cerrar al publico",
+  inicio: {
+    titulo: "1. Inicio del dia",
+    subtitulo: "Antes de abrir",
   },
   cierre: {
-    titulo: "4. Cierre",
-    subtitulo: "Cerrar y firmar el registro del dia",
+    titulo: "2. Cierre",
+    subtitulo: "Dentro de la franja de maxima ocupacion",
   },
-};
-
-/** Slot quimico (a/b/c) asociado a cada momento operativo. */
-export const FASE_A_SLOT: Record<"apertura" | "mediodia" | "tarde", keyof typeof MOMENTO_LABEL> = {
-  apertura: "manana",
-  mediodia: "mediodia",
-  tarde: "tarde",
 };
 
 export const FRECUENCIA_DIAS: Record<Exclude<Frecuencia, "eventual">, number> = {

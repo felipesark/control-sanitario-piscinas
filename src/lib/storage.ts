@@ -245,7 +245,11 @@ export function abrirCorreccion(registro: RegistroDiario, motivo: string): Regis
     firmaFecha: null,
     bloqueado: false,
     estadoDia: "en_progreso",
-    progreso: { ...registro.progreso, cierre: false },
+    // Se reabre el ultimo registro firmado: el cierre, o el inicio si el dia no tuvo publico.
+    progreso:
+      registro.abiertoAlPublico === false
+        ? { inicio: false, cierre: false }
+        : { ...registro.progreso, cierre: false },
     actualizadoEn: new Date().toISOString(),
   };
   saveRegistro(next);

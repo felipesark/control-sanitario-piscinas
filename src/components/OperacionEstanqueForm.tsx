@@ -10,6 +10,7 @@ import {
   REVISION_SUGERIDA,
   TIPO_EQUIPO_LABEL,
   nuevoEquipo,
+  DIAS_SEMANA,
 } from "@/lib/operacion";
 import type {
   Equipo,
@@ -130,6 +131,27 @@ export function OperacionEstanqueForm({
             </Field>
           ))}
         </div>
+        <p className="text-sm font-medium">Horario al público (lo maneja el operador)</p>
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+          {DIAS_SEMANA.map((dia, i) => {
+            const abierto = value.diasAbiertos[i];
+            return (
+              <button
+                key={dia}
+                type="button"
+                aria-pressed={abierto}
+                onClick={() => set({ diasAbiertos: value.diasAbiertos.map((v, j) => (j === i ? !v : v)) })}
+                className={`rounded-xl border px-2 py-2 text-xs font-semibold ${abierto ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border)] text-[var(--muted)]"}`}
+              >
+                {dia.slice(0, 3)}
+                <span className="block font-normal">{abierto ? "Abre" : "Cerrado"}</span>
+              </button>
+            );
+          })}
+        </div>
+        <Field label="Hora de apertura al público" hint="El inicio guardado después de esta hora queda marcado como tardío.">
+          <TextInput type="time" value={value.horaApertura} onChange={(e) => set({ horaApertura: e.target.value })} />
+        </Field>
         <p className="text-sm font-medium">Franja de máxima ocupación (ventana del cierre)</p>
         {franja("franjaSemana", "Lunes a viernes")}
         {franja("franjaFinDeSemana", "Fines de semana y festivos")}

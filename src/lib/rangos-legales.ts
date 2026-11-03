@@ -69,9 +69,9 @@ export function textoRango(rango: RangoLegal): string {
 }
 
 const MOMENTO_LABEL: Record<MomentoDia, string> = {
-  manana: "apertura",
-  mediodia: "mediodia",
-  tarde: "tarde",
+  inicio: "inicio",
+  cierre: "cierre",
+  verificacion: "verificacion",
 };
 
 export function evaluarRegistro(
@@ -102,7 +102,7 @@ export function evaluarRegistro(
     });
   };
 
-  (["manana", "mediodia", "tarde"] as MomentoDia[]).forEach((m) => {
+  (["inicio", "cierre", "verificacion"] as MomentoDia[]).forEach((m) => {
     const q = registro.calidadQuimica;
     const l = MOMENTO_LABEL[m];
     revisar(`ph-${m}`, `pH (${l})`, q.ph[m], pack.ph, "critico");
@@ -156,6 +156,29 @@ export function evaluarRegistro(
       });
     }
   });
+
+  if (registro.otrosElementos?.revestimiento === "no_aceptable" && registro.fallas?.revestimiento === "hongos") {
+    alertas.push({
+      id: "hongos",
+      nivel: "critico",
+      campo: "Hongos en paredes o pisos",
+      valor: "Revestimiento",
+      mensaje: "Revestimiento no aceptable por hongos o biopelicula.",
+      norma: "Modelo IVC Antioquia, numeral 9",
+    });
+  }
+
+  const banistas = registro.condiciones.numeroBanistas;
+  if (ctx.aforo && banistas !== null && banistas > ctx.aforo) {
+    alertas.push({
+      id: "aforo",
+      nivel: "critico",
+      campo: "Bañistas por encima del aforo",
+      valor: banistas,
+      mensaje: `${banistas} bañistas con aforo de ${ctx.aforo}.`,
+      norma: "Modelo IVC Antioquia, numeral 9",
+    });
+  }
 
   if (registro.ajustes.accidenteContaminacion) {
     alertas.push({

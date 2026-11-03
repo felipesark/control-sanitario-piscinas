@@ -14,8 +14,8 @@ function val(v: unknown): string {
   return String(v);
 }
 
-function momento(v: { manana: number | null; mediodia: number | null; tarde: number | null }): string {
-  return `M:${val(v.manana)} / MD:${val(v.mediodia)} / T:${val(v.tarde)}`;
+function momento(v: { inicio: number | null; cierre: number | null; verificacion: number | null }): string {
+  return `1a:${val(v.inicio)} / 2a:${val(v.cierre)} / 3a:${val(v.verificacion)}`;
 }
 
 export function exportarRegistroPDF(data: AppData, registro: RegistroDiario): void {
@@ -224,8 +224,8 @@ export function exportarLibroRangoPDF(
       return [
         formatFechaLegible(r.fecha),
         op?.nombre ?? "-",
-        val(r.calidadQuimica.ph.manana),
-        val(r.calidadQuimica.cloroLibre.manana),
+        val(r.calidadQuimica.ph.inicio),
+        val(r.calidadQuimica.cloroLibre.inicio),
         val(r.calidadQuimica.turbidez),
         val(r.condiciones.numeroBanistas),
         String(labores),

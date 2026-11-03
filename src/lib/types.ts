@@ -4,10 +4,11 @@ export type ValorAceptable = "aceptable" | "no_aceptable";
 
 export type AptitudEstanque = "apto" | "no_apto";
 
-export type MomentoDia = "manana" | "mediodia" | "tarde";
+/** Primera medicion (inicio), segunda (cierre) y tercera opcional de verificacion (Anexo A). */
+export type MomentoDia = "inicio" | "cierre" | "verificacion";
 
 /** Flujo operativo del día (no es un formulario de una sola vez). */
-export type FaseOperacion = "apertura" | "mediodia" | "tarde" | "cierre";
+export type FaseOperacion = "inicio" | "cierre";
 
 export type EstadoRegistroDia = "en_progreso" | "cerrado";
 
@@ -24,16 +25,12 @@ export type CategoriaInstalacion = "especial" | "primera" | "segunda" | "tercera
 export type PresentacionEstanque = "cubierta" | "descubierta";
 
 export interface ProgresoDia {
-  apertura: boolean;
-  mediodia: boolean;
-  tarde: boolean;
+  inicio: boolean;
   cierre: boolean;
 }
 
 export interface HorasFase {
-  apertura: string;
-  mediodia: string;
-  tarde: string;
+  inicio: string;
   cierre: string;
 }
 
@@ -133,6 +130,9 @@ export interface OperacionEstanque {
   tieneLavapies: boolean;
   tieneAtracciones: boolean;
   equipos: Equipo[];
+  /** Horario que define el operador. Indice 0 = domingo ... 6 = sabado. */
+  diasAbiertos: boolean[];
+  horaApertura: string;
 }
 
 export interface Instalacion {
@@ -226,6 +226,9 @@ export interface CondicionesOperacion {
   volumenAguaSuministrada: number | null;
   velocidadFlujo: number | null;
   periodoRecirculacion: number | null;
+  co2: number | null;
+  caudalFlujometro: number | null;
+  cloradorFuncionando: boolean | null;
 }
 
 export interface CalidadFisica {
@@ -236,9 +239,9 @@ export interface CalidadFisica {
 }
 
 export interface ValoresPorMomento {
-  manana: number | null;
-  mediodia: number | null;
-  tarde: number | null;
+  inicio: number | null;
+  cierre: number | null;
+  verificacion: number | null;
 }
 
 export interface CalidadQuimica {
@@ -248,7 +251,9 @@ export interface CalidadQuimica {
   temperatura: number | null;
   conductividad: number | null;
   cloroLibre: ValoresPorMomento;
+  /** Calculado: total menos libre. */
   cloroCombinado: ValoresPorMomento;
+  cloroTotal: ValoresPorMomento;
   cloruros: number | null;
   acidoCianurico: number | null;
   alcalinidadTotal: number | null;
@@ -307,8 +312,29 @@ export interface CorreccionRegistro {
   snapshotFirmado: RegistroDiario;
 }
 
+export type MotivoFalla = "danado" | "sucio" | "no_funciona" | "hongos" | "otro";
+
+export interface ProductoAplicado {
+  productoId: string;
+  cantidad: number;
+  fase: FaseOperacion;
+}
+
 export interface RegistroDiario {
   id: string;
+  /** Resuelto al guardar el inicio: horario del operador o "Hoy no abrimos / Hoy si abrimos". */
+  abiertoAlPublico: boolean | null;
+  tardio: { inicio: boolean; cierre: boolean };
+  motivoFueraFranja: string;
+  productosAplicados: ProductoAplicado[];
+  noAplicoProductos: boolean;
+  otrosElementos: Record<string, ValorAceptable | null>;
+  /** Que pasa con un dispositivo u otro elemento "No aceptable". */
+  fallas: Record<string, MotivoFalla>;
+  horasEquipos: Record<string, number | null>;
+  reposicion: { hubo: boolean | null; valor: number | null; m3: number | null };
+  lavadoFiltroHora: string;
+  mantenimientoPor: Record<string, "operador" | "proveedor">;
   instalacionId: string;
   fecha: string;
   estadoDia: EstadoRegistroDia;
