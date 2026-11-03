@@ -26,6 +26,7 @@ export default function HomePage() {
         {
           tipoEstructura: config?.tipoEstructura ?? "IA",
           categoria: config?.categoria ?? null,
+          cubierta: config?.presentacionCubierta ?? false,
         },
         data?.rangosCatalogo,
       )

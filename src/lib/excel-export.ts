@@ -27,7 +27,11 @@ function buildResumenRows(data: AppData, registros: RegistroDiario[]) {
       null;
     const alertas = evaluarRegistro(
       r,
-      { tipoEstructura: tipo, categoria },
+      {
+        tipoEstructura: tipo,
+        categoria,
+        cubierta: data.instalaciones.find((i) => i.id === r.instalacionId)?.presentacion === "cubierta",
+      },
       data.rangosCatalogo,
     );
     const labores = Object.values(r.labores).filter(Boolean).length;

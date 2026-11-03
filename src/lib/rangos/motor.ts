@@ -1,5 +1,5 @@
 import type { CategoriaInstalacion, TipoEstructura } from "../types";
-import { CATALOGO_BORRADOR_RES234, catalogoVacioProduccion } from "./catalogo-borrador-res234";
+import { PERFIL_RES234 } from "./perfil-res234";
 import type {
   CatalogoRangos,
   ContextoRango,
@@ -19,7 +19,7 @@ export type {
   EstadoEntradaRango,
 } from "./types";
 
-export { CATALOGO_BORRADOR_RES234, catalogoVacioProduccion };
+export { PERFIL_RES234 };
 
 function coincideTipo(entrada: EntradaCatalogoRango, tipo: TipoEstructura): boolean {
   return entrada.tipoEstructura === "ambos" || entrada.tipoEstructura === tipo;
@@ -81,6 +81,9 @@ export function obtenerPackRangos(
       norma: `${e.fuente} · ${catalogo.norma}`,
     };
   }
+  if (ctx.cubierta && pack.acidoCianurico) {
+    pack.acidoCianurico = { ...pack.acidoCianurico, max: 0 };
+  }
   return pack;
 }
 
@@ -88,7 +91,7 @@ export function obtenerPackRangos(
 export function obtenerRangos(
   ctx: ContextoRango | TipoEstructura = "IA",
   categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = catalogoVacioProduccion(),
+  catalogo: CatalogoRangos = PERFIL_RES234,
 ): Record<string, RangoLegal> {
   const contexto: ContextoRango =
     typeof ctx === "string"
@@ -122,21 +125,6 @@ export function resumenEstadoCatalogo(catalogo: CatalogoRangos): {
     borradores,
     mensaje: listo
       ? `Motor activo con ${confirmadas} rango(s) confirmado(s).`
-      : "Rangos Res. 234 pendientes de confirmacion visual del Anexo Tecnico I. No se emiten alarmas numericas de rango en produccion.",
-  };
-}
-
-/**
- * Importa el borrador OCR al catalogo local SIN activar produccion.
- * Util para revisar/editar filas antes de confirmar.
- */
-export function fusionarBorradorOcr(catalogo: CatalogoRangos): CatalogoRangos {
-  const ids = new Set(catalogo.entradas.map((e) => e.id));
-  const nuevas = CATALOGO_BORRADOR_RES234.entradas.filter((e) => !ids.has(e.id));
-  return {
-    ...catalogo,
-    actualizadoEn: new Date().toISOString(),
-    produccionHabilitada: false,
-    entradas: [...catalogo.entradas, ...nuevas],
+      : "Perfil normativo sin rangos activos.",
   };
 }

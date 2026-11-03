@@ -5,9 +5,9 @@ import { AppShell } from "@/components/AppShell";
 import { Field, NumberInput, SaveButton, SectionCard, TextInput, ToggleRow } from "@/components/ui";
 import type { ConfiguracionInstalacion, Operador } from "@/lib/types";
 import { defaultConfiguracion } from "@/lib/defaults";
-import { getAppData, loadSampleData, saveConfiguracion, saveRangosCatalogo, setAppData, setInstalacionActiva } from "@/lib/storage";
+import { getAppData, loadSampleData, saveConfiguracion, setAppData, setInstalacionActiva } from "@/lib/storage";
 import { agregarInstalacion } from "@/lib/instalaciones";
-import { fusionarBorradorOcr, resumenEstadoCatalogo } from "@/lib/rangos-legales";
+import { PERFIL_RES234, textoRango } from "@/lib/rangos-legales";
 import { getSyncStatus, sincronizarConNube } from "@/lib/sync";
 
 function parseNum(value: string): number | null {
@@ -94,38 +94,24 @@ export default function ConfiguracionPage() {
     >
       <div className="mx-auto max-w-3xl space-y-4 lg:space-y-6">
         <SectionCard
-          title="Motor de rangos (Res. 234 / 2026)"
-          description="Tabla configurable por tipo y categoria. Produccion deshabilitada hasta confirmacion visual del Anexo Tecnico I."
+          title="Rangos normativos (Res. 234 / 2026)"
+          description={`Perfil ${PERFIL_RES234.version}. Salen del perfil normativo y no se editan desde la app.`}
         >
-          {(() => {
-            const cat = getAppData().rangosCatalogo;
-            const estado = resumenEstadoCatalogo(cat);
-            return (
-              <>
-                <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">{estado.mensaje}</p>
-                <p className="text-xs text-[var(--muted)]">
-                  Version: {cat.version} · Confirmadas activas: {estado.confirmadas} · Borradores OCR:{" "}
-                  {estado.borradores}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = fusionarBorradorOcr(getAppData().rangosCatalogo);
-                    saveRangosCatalogo(next);
-                    setSaved(true);
-                  }}
-                  className="w-full rounded-xl border border-dashed border-[var(--accent)] py-2 text-sm font-medium text-[var(--accent)]"
-                >
-                  Cargar borrador OCR (sin activar produccion)
-                </button>
-                <p className="text-xs text-[var(--muted)]">
-                  El borrador incluye el conflicto de cloro libre (0.2-3.0 vs 2.0-4.0). No marca filas como
-                  confirmadas ni habilita alarmas. Siguiente paso: foto del Anexo Tecnico I y confirmacion
-                  humana fila a fila.
-                </p>
-              </>
-            );
-          })()}
+          <ul className="divide-y divide-[var(--border)] text-sm">
+            {PERFIL_RES234.entradas.map((e) => (
+              <li key={e.id} className="flex justify-between gap-3 py-1.5">
+                <span>
+                  {e.parametro}
+                  {e.tipoEstructura !== "ambos" ? ` (${e.tipoEstructura === "IA" ? "piscina" : "estructura similar"})` : ""}
+                </span>
+                <span className="text-right text-[var(--muted)]">
+                  {textoRango({ ...e, norma: e.fuente })}
+                  {e.notas ? ` · ${e.notas}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-[var(--muted)]">Acido cianurico en estanques cubiertos: 0.</p>
         </SectionCard>
 
         <SectionCard title="Datos de demostracion y sincronizacion">

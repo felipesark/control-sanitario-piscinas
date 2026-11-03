@@ -35,7 +35,7 @@ export function AlertasPanel({ alertas, compact }: AlertasPanelProps) {
       : advertencias > 0
         ? `${advertencias} advertencia(s) sanitarias`
         : infos > 0
-          ? "Motor de rangos en modo informativo (sin alarmas numericas activas)"
+          ? `${infos} valor(es) dentro de norma pero fuera del ideal`
           : `${alertas.length} aviso(s)`;
 
   return (

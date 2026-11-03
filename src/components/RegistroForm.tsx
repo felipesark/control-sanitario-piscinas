@@ -19,7 +19,8 @@ import {
   saveRegistro,
   setBanistasZona,
 } from "@/lib/storage";
-import { evaluarRegistro } from "@/lib/rangos-legales";
+import { evaluarRegistro, LIMITES_FISICOS, obtenerRangos, type RangoLegal } from "@/lib/rangos-legales";
+import { MedidaInput } from "@/components/MedidaInput";
 import {
   debeMostrarAjustes,
   faseDesbloqueada,
@@ -83,11 +84,13 @@ function MedicionesMomento({
   registro,
   slot,
   invalidos,
+  rangos,
   onChange,
 }: {
   registro: RegistroDiario;
   slot: MomentoDia;
   invalidos: Set<string>;
+  rangos: Record<string, RangoLegal>;
   onChange: (campo: "potencialOxidacion" | "ph" | "cloroLibre" | "cloroCombinado", value: number | null) => void;
 }) {
   return (
@@ -100,10 +103,12 @@ function MedicionesMomento({
           ["cloroCombinado", "cloroCombinado", "Cloro combinado (mg/L)"],
         ] as const
       ).map(([campo, errorId, label]) => (
-        <Field key={campo} label={label} invalid={invalidos.has(`${errorId}-${slot}`)}>
-          <NumberInput
-            value={registro.calidadQuimica[campo][slot] ?? ""}
-            onChange={(e) => onChange(campo, parseNum(e.target.value))}
+        <Field key={`${campo}-${slot}`} label={label} invalid={invalidos.has(`${errorId}-${slot}`)}>
+          <MedidaInput
+            value={registro.calidadQuimica[campo][slot]}
+            rango={rangos[errorId]}
+            limite={LIMITES_FISICOS[errorId]}
+            onChange={(value) => onChange(campo, value)}
           />
         </Field>
       ))}
@@ -330,7 +335,10 @@ export function RegistroForm({
   if (!registro) return <p className="p-4 text-sm text-[var(--muted)]">Cargando registro...</p>;
 
   const cerrado = registro.estadoDia === "cerrado" || registro.bloqueado;
-  const alertas = evaluarRegistro(registro, { tipoEstructura: tipo, categoria }, catalogoRangos);
+  const ctxRangos = { tipoEstructura: tipo, categoria, cubierta: esCubierta };
+  const rangos = obtenerRangos(ctxRangos, null, catalogoRangos);
+  const aforo = instalacion.maximoBanistas;
+  const alertas = evaluarRegistro(registro, ctxRangos, catalogoRangos);
   const slotActual =
     fase === "cierre" ? null : (FASE_A_SLOT[fase as "apertura" | "mediodia" | "tarde"] as MomentoDia);
 
@@ -559,7 +567,7 @@ export function RegistroForm({
 
       {alertas.length > 0 ? <AlertasPanel alertas={alertas} compact /> : null}
 
-      <fieldset disabled={cerrado} className="space-y-4 border-0 p-0 disabled:opacity-80">
+      <fieldset key={registro.id} disabled={cerrado} className="space-y-4 border-0 p-0 disabled:opacity-80">
         {fase === "apertura" && (
           <>
             <SectionCard
@@ -601,29 +609,24 @@ export function RegistroForm({
               </Field>
               {esCubierta ? (
                 <Field label="Humedad relativa del recinto (%)" hint="Solo en instalaciones cubiertas">
-                  <NumberInput
-                    value={registro.condiciones.humedadRelativa ?? ""}
-                    onChange={(e) =>
+                  <MedidaInput
+                    value={registro.condiciones.humedadRelativa}
+                    rango={rangos.humedadRelativa}
+                    limite={LIMITES_FISICOS.humedadRelativa}
+                    onChange={(value) =>
                       update({
-                        condiciones: {
-                          ...registro.condiciones,
-                          humedadRelativa: parseNum(e.target.value),
-                        },
+                        condiciones: { ...registro.condiciones, humedadRelativa: value },
                       })
                     }
                   />
                 </Field>
               ) : null}
               <Field label="Temperatura del aire (°C)">
-                <NumberInput
-                  value={registro.condiciones.temperaturaAire ?? ""}
-                  onChange={(e) =>
-                    update({
-                      condiciones: {
-                        ...registro.condiciones,
-                        temperaturaAire: parseNum(e.target.value),
-                      },
-                    })
+                <MedidaInput
+                  value={registro.condiciones.temperaturaAire}
+                  limite={LIMITES_FISICOS.temperaturaAire}
+                  onChange={(value) =>
+                    update({ condiciones: { ...registro.condiciones, temperaturaAire: value } })
                   }
                 />
               </Field>
@@ -673,6 +676,7 @@ export function RegistroForm({
                   registro={registro}
                   slot={slotActual}
                   invalidos={invalidos}
+                  rangos={rangos}
                   onChange={(campo, value) => setMedicion(campo, slotActual, value)}
                 />
               ) : null}
@@ -690,18 +694,17 @@ export function RegistroForm({
                     hint={FRECUENCIA_LABEL[campo.frecuencia]}
                     invalid={invalidos.has(`param-${campo.id}`)}
                   >
-                    <NumberInput
+                    <MedidaInput
                       value={
-                        (registro.calidadQuimica[
+                        registro.calidadQuimica[
                           campo.id as keyof typeof registro.calidadQuimica
-                        ] as number | null) ?? ""
+                        ] as number | null
                       }
-                      onChange={(e) =>
+                      rango={rangos[campo.id === "temperatura" ? "temperaturaAgua" : campo.id]}
+                      limite={LIMITES_FISICOS[campo.id === "temperatura" ? "temperaturaAgua" : campo.id]}
+                      onChange={(value) =>
                         update({
-                          calidadQuimica: {
-                            ...registro.calidadQuimica,
-                            [campo.id]: parseNum(e.target.value),
-                          },
+                          calidadQuimica: { ...registro.calidadQuimica, [campo.id]: value },
                         })
                       }
                     />
@@ -745,6 +748,7 @@ export function RegistroForm({
                 registro={registro}
                 slot={slotActual}
                 invalidos={invalidos}
+                rangos={rangos}
                 onChange={(campo, value) => setMedicion(campo, slotActual, value)}
               />
             </SectionCard>
@@ -793,15 +797,12 @@ export function RegistroForm({
                 label={`Banistas de la zona humeda (${zonaHumedaNombre})`}
                 hint="Se cuenta una vez por zona y se copia a todos los libros de esa zona."
               >
-                <NumberInput
-                  value={registro.condiciones.numeroBanistas ?? ""}
-                  onChange={(e) =>
-                    update({
-                      condiciones: {
-                        ...registro.condiciones,
-                        numeroBanistas: parseNum(e.target.value),
-                      },
-                    })
+                <MedidaInput
+                  value={registro.condiciones.numeroBanistas}
+                  rango={aforo ? { max: aforo, unidad: "bañistas (aforo)", norma: "Modelo IVC Antioquia" } : undefined}
+                  limite={aforo ? { min: 0, max: aforo * 10 } : { min: 0, max: 100000 }}
+                  onChange={(value) =>
+                    update({ condiciones: { ...registro.condiciones, numeroBanistas: value } })
                   }
                 />
               </Field>

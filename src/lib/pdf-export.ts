@@ -121,7 +121,11 @@ export function exportarRegistroPDF(data: AppData, registro: RegistroDiario): vo
     null;
   const alertas = evaluarRegistro(
     registro,
-    { tipoEstructura: tipo, categoria },
+    {
+      tipoEstructura: tipo,
+      categoria,
+      cubierta: data.instalaciones.find((i) => i.id === registro.instalacionId)?.presentacion === "cubierta",
+    },
     data.rangosCatalogo,
   );
   if (alertas.length > 0) {
@@ -209,7 +213,11 @@ export function exportarLibroRangoPDF(
         null;
       const alertas = evaluarRegistro(
         r,
-        { tipoEstructura: tipo, categoria },
+        {
+          tipoEstructura: tipo,
+          categoria,
+          cubierta: data.instalaciones.find((i) => i.id === r.instalacionId)?.presentacion === "cubierta",
+        },
         data.rangosCatalogo,
       ).length;
       const labores = Object.values(r.labores).filter(Boolean).length;

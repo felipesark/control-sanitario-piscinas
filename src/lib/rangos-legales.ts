@@ -1,10 +1,8 @@
 import type { CategoriaInstalacion, MomentoDia, RegistroDiario, TipoEstructura } from "./types";
 import {
-  catalogoVacioProduccion,
-  motorRangosListo,
+  PERFIL_RES234,
   obtenerPackRangos,
   obtenerRangos as obtenerRangosDeCatalogo,
-  resumenEstadoCatalogo,
   type CatalogoRangos,
   type ContextoRango,
   type PackRangos,
@@ -12,29 +10,18 @@ import {
 } from "./rangos/motor";
 
 export type { CatalogoRangos, ContextoRango, PackRangos, RangoLegal };
-export {
-  catalogoVacioProduccion,
-  motorRangosListo,
-  obtenerPackRangos,
-  resumenEstadoCatalogo,
-  CATALOGO_BORRADOR_RES234,
-  fusionarBorradorOcr,
-} from "./rangos/motor";
-
-/**
- * @deprecated Ya no hay rangos fijos en codigo.
- * Se mantiene como objeto vacio para no romper imports legados.
- */
-export const RANGOS: Record<string, RangoLegal> = {};
+export { PERFIL_RES234, motorRangosListo, obtenerPackRangos, resumenEstadoCatalogo } from "./rangos/motor";
+export { LIMITES_FISICOS } from "./rangos/perfil-res234";
 
 export function obtenerRangos(
   tipoOCtx: TipoEstructura | ContextoRango = "IA",
   categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = catalogoVacioProduccion(),
+  catalogo: CatalogoRangos = PERFIL_RES234,
 ): Record<string, RangoLegal> {
   return obtenerRangosDeCatalogo(tipoOCtx, categoria, catalogo);
 }
 
+/** critico = factor critico (No apto); advertencia = rojo sin No apto; info = amarillo (fuera del ideal). */
 export type NivelAlerta = "critico" | "advertencia" | "info";
 
 export interface Alerta {
@@ -46,11 +33,7 @@ export interface Alerta {
   norma: string;
 }
 
-const MOMENTO_LABEL: Record<MomentoDia, string> = {
-  manana: "apertura",
-  mediodia: "mediodia",
-  tarde: "tarde",
-};
+export type EstadoValor = "ok" | "ideal" | "fuera";
 
 export function fueraDeRango(valor: number, rango: RangoLegal): boolean {
   if (rango.min !== undefined && valor < rango.min) return true;
@@ -58,143 +41,118 @@ export function fueraDeRango(valor: number, rango: RangoLegal): boolean {
   return false;
 }
 
-function mensajeRango(campo: string, valor: number, rango: RangoLegal): string {
-  const partes: string[] = [];
-  if (rango.min !== undefined) partes.push(`min ${rango.min}`);
-  if (rango.max !== undefined) partes.push(`max ${rango.max}`);
-  return `${campo}: ${valor} ${rango.unidad} (rango permitido: ${partes.join(", ")})`;
+/** Verde (ok), amarillo (dentro de norma pero fuera del ideal) o rojo (fuera). */
+export function estadoValor(valor: number, rango: RangoLegal): EstadoValor {
+  if (fueraDeRango(valor, rango)) return "fuera";
+  if (rango.idealMin !== undefined && valor < rango.idealMin) return "ideal";
+  if (rango.idealMax !== undefined && valor > rango.idealMax) return "ideal";
+  return "ok";
 }
+
+const fmt = (n: number) => String(n).replace(".", ",");
+
+export function textoRango(rango: RangoLegal): string {
+  const partes: string[] = [];
+  if (rango.min !== undefined && rango.max !== undefined) {
+    partes.push(`${fmt(rango.min)} – ${fmt(rango.max)}`);
+  } else if (rango.max !== undefined) {
+    partes.push(`máximo ${fmt(rango.max)}`);
+  } else if (rango.min !== undefined) {
+    partes.push(`mínimo ${fmt(rango.min)}`);
+  }
+  if (rango.idealMin !== undefined && rango.idealMax !== undefined) {
+    partes.push(`ideal ${fmt(rango.idealMin)} – ${fmt(rango.idealMax)}`);
+  } else if (rango.idealMin !== undefined) {
+    partes.push(`ideal desde ${fmt(rango.idealMin)}`);
+  }
+  return `${partes.join(" · ")} ${rango.unidad}`;
+}
+
+const MOMENTO_LABEL: Record<MomentoDia, string> = {
+  manana: "apertura",
+  mediodia: "mediodia",
+  tarde: "tarde",
+};
 
 export function evaluarRegistro(
   registro: RegistroDiario,
-  tipoEstructura: TipoEstructura | ContextoRango = "IA",
-  categoriaOCatalogo?: CategoriaInstalacion | null | CatalogoRangos,
-  catalogoArg?: CatalogoRangos,
+  ctx: ContextoRango = { tipoEstructura: "IA", categoria: null },
+  catalogo: CatalogoRangos = PERFIL_RES234,
 ): Alerta[] {
-  const ctx: ContextoRango =
-    typeof tipoEstructura === "string"
-      ? {
-          tipoEstructura,
-          categoria:
-            categoriaOCatalogo && typeof categoriaOCatalogo === "object" && "entradas" in categoriaOCatalogo
-              ? null
-              : ((categoriaOCatalogo as CategoriaInstalacion | null | undefined) ?? null),
-        }
-      : tipoEstructura;
-
-  const catalogo: CatalogoRangos =
-    catalogoArg ??
-    (categoriaOCatalogo && typeof categoriaOCatalogo === "object" && "entradas" in categoriaOCatalogo
-      ? (categoriaOCatalogo as CatalogoRangos)
-      : catalogoVacioProduccion());
-
   const alertas: Alerta[] = [];
-  const pack = obtenerPackRangos(catalogo, ctx);
+  const pack = obtenerPackRangos(catalogo, ctx) ?? {};
 
-  if (!pack) {
-    const estado = resumenEstadoCatalogo(catalogo);
+  const revisar = (
+    id: string,
+    campo: string,
+    valor: number | null,
+    rango: RangoLegal | undefined,
+    nivel: Exclude<NivelAlerta, "info">,
+  ) => {
+    if (valor === null || !rango) return;
+    const estado = estadoValor(valor, rango);
+    if (estado === "ok") return;
     alertas.push({
-      id: "rangos-pendientes",
-      nivel: "info",
-      campo: "Motor de rangos",
-      valor: "Pendiente",
-      mensaje: estado.mensaje,
-      norma: catalogo.norma,
+      id,
+      nivel: estado === "fuera" ? nivel : "info",
+      campo,
+      valor,
+      mensaje: `${campo}: ${fmt(valor)} ${rango.unidad} (${estado === "fuera" ? "rango" : "fuera del ideal"}: ${textoRango(rango)})`,
+      norma: rango.norma,
     });
-  } else {
-    (["manana", "mediodia", "tarde"] as MomentoDia[]).forEach((momento) => {
-      const ph = registro.calidadQuimica.ph[momento];
-      if (ph !== null && pack.ph && fueraDeRango(ph, pack.ph)) {
-        alertas.push({
-          id: `ph-${momento}`,
-          nivel: "critico",
-          campo: `pH (${MOMENTO_LABEL[momento]})`,
-          valor: ph,
-          mensaje: mensajeRango("pH", ph, pack.ph),
-          norma: pack.ph.norma,
-        });
-      }
+  };
 
-      const cloro = registro.calidadQuimica.cloroLibre[momento];
-      if (cloro !== null && pack.cloroLibre && fueraDeRango(cloro, pack.cloroLibre)) {
-        alertas.push({
-          id: `cloro-${momento}`,
-          nivel: cloro < (pack.cloroLibre.min ?? 0) ? "critico" : "advertencia",
-          campo: `Cloro libre (${MOMENTO_LABEL[momento]})`,
-          valor: cloro,
-          mensaje: mensajeRango("Cloro libre", cloro, pack.cloroLibre),
-          norma: pack.cloroLibre.norma,
-        });
-      }
+  (["manana", "mediodia", "tarde"] as MomentoDia[]).forEach((m) => {
+    const q = registro.calidadQuimica;
+    const l = MOMENTO_LABEL[m];
+    revisar(`ph-${m}`, `pH (${l})`, q.ph[m], pack.ph, "critico");
+    revisar(`cloro-${m}`, `Cloro libre (${l})`, q.cloroLibre[m], pack.cloroLibre, "critico");
+    revisar(`combinado-${m}`, `Cloro combinado (${l})`, q.cloroCombinado[m], pack.cloroCombinado, "critico");
+    revisar(`orp-${m}`, `ORP (${l})`, q.potencialOxidacion[m], pack.orp, "advertencia");
+  });
 
-      const combinado = registro.calidadQuimica.cloroCombinado[momento];
-      if (
-        combinado !== null &&
-        pack.cloroCombinado &&
-        fueraDeRango(combinado, pack.cloroCombinado)
-      ) {
+  const q = registro.calidadQuimica;
+  revisar("temperatura", "Temperatura del agua", q.temperatura, pack.temperaturaAgua, "advertencia");
+  revisar("cianurico", "Acido cianurico", q.acidoCianurico, pack.acidoCianurico, "advertencia");
+  revisar("alcalinidad", "Alcalinidad total", q.alcalinidadTotal, pack.alcalinidadTotal, "advertencia");
+  revisar("dureza", "Dureza calcica", q.durezaCalcica, pack.durezaCalcica, "advertencia");
+  revisar("langelier", "Indice de Langelier", registro.indices.indiceLangelier, pack.indiceLangelier, "advertencia");
+
+  if (ctx.cubierta) {
+    revisar("humedad", "Humedad relativa", registro.condiciones.humedadRelativa, pack.humedadRelativa, "advertencia");
+    const aire = registro.condiciones.temperaturaAire;
+    if (aire !== null && q.temperatura !== null) {
+      const diferencia = aire - q.temperatura;
+      if (diferencia < 1 || diferencia > 3) {
         alertas.push({
-          id: `combinado-${momento}`,
+          id: "aire-agua",
           nivel: "advertencia",
-          campo: `Cloro combinado (${MOMENTO_LABEL[momento]})`,
-          valor: combinado,
-          mensaje: mensajeRango("Cloro combinado", combinado, pack.cloroCombinado),
-          norma: pack.cloroCombinado.norma,
+          campo: "Temperatura del aire",
+          valor: aire,
+          mensaje: `El aire debe estar 1 a 3 °C por encima del agua (hoy: ${fmt(diferencia)} °C).`,
+          norma: "Res. 929/2026 tabla 3",
         });
       }
-    });
-
-    const turbidez = registro.calidadQuimica.turbidez;
-    if (turbidez !== null && pack.turbidez && fueraDeRango(turbidez, pack.turbidez)) {
-      alertas.push({
-        id: "turbidez",
-        nivel: "critico",
-        campo: "Turbidez",
-        valor: turbidez,
-        mensaje: mensajeRango("Turbidez", turbidez, pack.turbidez),
-        norma: pack.turbidez.norma,
-      });
-    }
-
-    const temp = registro.calidadQuimica.temperatura;
-    if (temp !== null && pack.temperaturaAgua && fueraDeRango(temp, pack.temperaturaAgua)) {
-      alertas.push({
-        id: "temperatura",
-        nivel: "advertencia",
-        campo: "Temperatura del agua",
-        valor: temp,
-        mensaje: mensajeRango("Temperatura", temp, pack.temperaturaAgua),
-        norma: pack.temperaturaAgua.norma,
-      });
-    }
-
-    const cianurico = registro.calidadQuimica.acidoCianurico;
-    if (
-      cianurico !== null &&
-      pack.acidoCianurico &&
-      fueraDeRango(cianurico, pack.acidoCianurico)
-    ) {
-      alertas.push({
-        id: "cianurico",
-        nivel: "advertencia",
-        campo: "Acido cianurico",
-        valor: cianurico,
-        mensaje: mensajeRango("Acido cianurico", cianurico, pack.acidoCianurico),
-        norma: pack.acidoCianurico.norma,
-      });
     }
   }
 
-  (["color", "materiaFlotante", "olor", "transparencia"] as const).forEach((campo) => {
-    const valor = registro.calidadFisica[campo];
-    if (valor === "no_aceptable") {
+  // Factores criticos del Modelo IVC (numeral 9); el olor no es factor critico.
+  (
+    [
+      ["color", "Color", "critico"],
+      ["materiaFlotante", "Materias flotantes", "critico"],
+      ["transparencia", "Transparencia (fondo no visible)", "critico"],
+      ["olor", "Olor", "advertencia"],
+    ] as const
+  ).forEach(([campo, label, nivel]) => {
+    if (registro.calidadFisica[campo] === "no_aceptable") {
       alertas.push({
         id: `fisica-${campo}`,
-        nivel: "critico",
-        campo: campo,
+        nivel,
+        campo: label,
         valor: "No aceptable",
-        mensaje: `Calidad fisica: ${campo} no aceptable`,
-        norma: "Libro estandar - control diario",
+        mensaje: `Calidad fisica: ${label.toLowerCase()} no aceptable`,
+        norma: "Modelo IVC Antioquia, numeral 9",
       });
     }
   });
@@ -207,7 +165,7 @@ export function evaluarRegistro(
       valor: "Si",
       mensaje:
         "Se registro accidente por contaminacion. Aplicar protocolo de choque y vaciado segun norma.",
-      norma: "Protocolo de contingencia",
+      norma: "Res. 234/2026 Art. 6 y 15",
     });
   }
 

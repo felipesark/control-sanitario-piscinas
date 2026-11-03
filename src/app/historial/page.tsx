@@ -146,6 +146,7 @@ export default function HistorialPage() {
               {
                 tipoEstructura: data?.configuracion.tipoEstructura ?? "IA",
                 categoria: data?.configuracion.categoria ?? null,
+                cubierta: data?.configuracion.presentacionCubierta ?? false,
               },
               data?.rangosCatalogo,
             ).length;

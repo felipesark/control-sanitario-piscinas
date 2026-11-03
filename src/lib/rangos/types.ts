@@ -19,7 +19,8 @@ export type ParametroRango =
   | "orp"
   | "solidosDisueltos"
   | "conductividad"
-  | "indiceLangelier";
+  | "indiceLangelier"
+  | "humedadRelativa";
 
 export interface RangoLegal {
   min?: number;
@@ -69,6 +70,8 @@ export interface CatalogoRangos {
 export interface ContextoRango {
   tipoEstructura: TipoEstructura;
   categoria: CategoriaInstalacion | null;
+  /** Estanque cubierto: acido cianurico debe ser 0. */
+  cubierta?: boolean;
 }
 
 export type PackRangos = Partial<Record<ParametroRango, RangoLegal>>;

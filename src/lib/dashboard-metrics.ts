@@ -147,7 +147,11 @@ function toSerie(registro: RegistroDiario, alertas: number): SerieCalidad {
 export function buildDashboardMetrics(data: AppData, dias = 14): DashboardMetrics {
   const hoy = formatFechaHoy();
   const activa = getInstalacionActiva(data);
-  const ctx = { tipoEstructura: activa.tipoEstructura as TipoEstructura, categoria: activa.categoria };
+  const ctx = {
+    tipoEstructura: activa.tipoEstructura as TipoEstructura,
+    categoria: activa.categoria,
+    cubierta: activa.presentacion === "cubierta",
+  };
   const catalogo = data.rangosCatalogo;
   const r = obtenerRangos(ctx, null, catalogo);
   const rangos = {

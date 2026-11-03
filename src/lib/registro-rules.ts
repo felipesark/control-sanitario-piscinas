@@ -2,7 +2,7 @@ import type { CampoDefinicion } from "./fields";
 import { FASE_A_SLOT, FRECUENCIA_DIAS, PARAMETROS_PERIODICOS } from "./fields";
 import { fueraDeRango, obtenerRangos } from "./rangos-legales";
 import type { CatalogoRangos } from "./rangos/types";
-import { catalogoVacioProduccion } from "./rangos/motor";
+import { PERFIL_RES234 } from "./rangos/motor";
 import type {
   FaseOperacion,
   Frecuencia,
@@ -46,7 +46,7 @@ function fueraRango(
   key: string,
   tipo: TipoEstructura,
   categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = catalogoVacioProduccion(),
+  catalogo: CatalogoRangos = PERFIL_RES234,
 ): boolean {
   const rango = obtenerRangos({ tipoEstructura: tipo, categoria }, null, catalogo)[key];
   if (!rango) return false;
@@ -78,20 +78,13 @@ function erroresAjustes(
   registro: RegistroDiario,
   tipo: TipoEstructura = "IA",
   categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = catalogoVacioProduccion(),
+  catalogo: CatalogoRangos = PERFIL_RES234,
 ): ErrorValidacion[] {
   const errores: ErrorValidacion[] = [];
   if (!debeMostrarAjustes(registro, tipo, categoria, catalogo)) return errores;
 
+  // La app indica el ajuste pero no obliga a registrarlo (documento del operador, validacion paso 4).
   const motivos = motivosAjustePorLectura(registro, tipo, categoria, catalogo);
-  for (const motivo of motivos) {
-    if (!ajusteRegistradoPara(registro, motivo)) {
-      errores.push({
-        id: `ajuste-${motivo}`,
-        mensaje: `Hay una lectura fuera de rango: registre el ajuste correspondiente (${motivo}).`,
-      });
-    }
-  }
   if (registro.ajustes.huboDosificacion && motivos.length === 0) {
     const alguno =
       registro.ajustes.cloroResidualDosificado !== null ||
@@ -227,7 +220,7 @@ export function motivosAjustePorLectura(
   registro: RegistroDiario,
   tipo: TipoEstructura = "IA",
   categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = catalogoVacioProduccion(),
+  catalogo: CatalogoRangos = PERFIL_RES234,
 ): MotivoAjuste[] {
   const motivos = new Set<MotivoAjuste>();
   const momentos: MomentoDia[] = ["manana", "mediodia", "tarde"];
@@ -275,36 +268,12 @@ export function debeMostrarAjustes(
   registro: RegistroDiario,
   tipo: TipoEstructura = "IA",
   categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = catalogoVacioProduccion(),
+  catalogo: CatalogoRangos = PERFIL_RES234,
 ): boolean {
   return (
     registro.ajustes.huboDosificacion ||
     motivosAjustePorLectura(registro, tipo, categoria, catalogo).length > 0
   );
-}
-
-function ajusteRegistradoPara(registro: RegistroDiario, motivo: MotivoAjuste): boolean {
-  const a = registro.ajustes;
-  switch (motivo) {
-    case "cloro":
-      return a.cloroResidualDosificado !== null;
-    case "phAlto":
-      return a.phAlto !== null;
-    case "phBajo":
-      return a.phBajo !== null;
-    case "cloraminas":
-      return a.cloraminasDosificado !== null;
-    case "cianurico":
-      return a.acidoCianuricoReposicion !== null;
-    case "dureza":
-      return a.durezaReposicion !== null;
-    case "coagulante":
-      return a.turbidezCoagulante !== null;
-    case "conductividad":
-      return a.conductividadReposicion !== null;
-    case "color":
-      return a.colorDosificado !== null;
-  }
 }
 
 export function validarFase(
@@ -313,7 +282,7 @@ export function validarFase(
   historial: RegistroDiario[] = [],
   tipo: TipoEstructura = "IA",
   categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = catalogoVacioProduccion(),
+  catalogo: CatalogoRangos = PERFIL_RES234,
 ): ErrorValidacion[] {
   const errores: ErrorValidacion[] = [];
 
@@ -400,7 +369,7 @@ export function validarRegistroObligatorio(
   historial: RegistroDiario[] = [],
   tipo: TipoEstructura = "IA",
   categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = catalogoVacioProduccion(),
+  catalogo: CatalogoRangos = PERFIL_RES234,
 ): ErrorValidacion[] {
   const errores: ErrorValidacion[] = [];
   for (const fase of ORDEN_FASES) {
@@ -421,7 +390,7 @@ export function validarParaFirmar(
   historial: RegistroDiario[] = [],
   tipo: TipoEstructura = "IA",
   categoria: CategoriaInstalacion | null = null,
-  catalogo: CatalogoRangos = catalogoVacioProduccion(),
+  catalogo: CatalogoRangos = PERFIL_RES234,
 ): ErrorValidacion[] {
   const errores = validarFase(registro, "cierre", historial, tipo, categoria, catalogo);
   if (!registro.firmaOperador) {

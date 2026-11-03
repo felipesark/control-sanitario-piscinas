@@ -1,7 +1,7 @@
 import type { AppData } from "./types";
 import { createRegistroDiario } from "./defaults";
 import { crearEstructuraBaseDesdeConfig, refreshConfiguracion } from "./instalaciones";
-import { catalogoVacioProduccion } from "./rangos/motor";
+import { PERFIL_RES234 } from "./rangos/motor";
 
 const OP1 = "op-demo-001";
 const OP2 = "op-demo-002";
@@ -111,7 +111,7 @@ export function getSampleAppData(): AppData {
     instalaciones: [instalacion, spa],
     conteosBanistas: [{ zonaHumedaId: ZONA, fecha: fmt(hoy), numeroBanistas: 45 }],
     configuracion: {} as AppData["configuracion"],
-    rangosCatalogo: catalogoVacioProduccion(),
+    rangosCatalogo: PERFIL_RES234,
     ultimaSincronizacion: null,
     registros: [registroHoy],
     visitas: [

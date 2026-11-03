@@ -14,8 +14,7 @@ import {
   crearEstructuraBaseDesdeConfig,
   refreshConfiguracion,
 } from "./instalaciones";
-import { catalogoVacioProduccion } from "./rangos/motor";
-import type { CatalogoRangos } from "./rangos/types";
+import { PERFIL_RES234 } from "./rangos/motor";
 
 export const STORAGE_KEY = "control-sanitario-piscinas-v1";
 export const APP_DATA_EVENT = "csp-app-data-changed";
@@ -37,12 +36,12 @@ function defaultAppData(): AppData {
       instalaciones: [instalacion],
       conteosBanistas: [],
       configuracion: {} as ConfiguracionInstalacion,
-      rangosCatalogo: catalogoVacioProduccion(),
+      rangosCatalogo: PERFIL_RES234,
       ultimaSincronizacion: null,
       registros: [],
       visitas: [],
     }),
-    rangosCatalogo: catalogoVacioProduccion(),
+    rangosCatalogo: PERFIL_RES234,
     ultimaSincronizacion: null,
     registros: [],
     visitas: [],
@@ -79,7 +78,8 @@ function migrate(raw: Partial<AppData> & { configuracion?: ConfiguracionInstalac
     instalaciones,
     conteosBanistas: raw.conteosBanistas ?? [],
     configuracion: raw.configuracion ?? base.configuracion,
-    rangosCatalogo: (raw.rangosCatalogo as CatalogoRangos | undefined) ?? catalogoVacioProduccion(),
+    // Los rangos no se configuran: siempre el perfil normativo vigente, aunque lo guardado sea otro.
+    rangosCatalogo: PERFIL_RES234,
     ultimaSincronizacion: raw.ultimaSincronizacion ?? null,
     registros: (raw.registros ?? []).map((r) =>
       mergeRegistro(r, r.instalacionId || instalacionActivaId),
@@ -278,17 +278,4 @@ export function formatFechaHoy(): string {
 export function formatFechaLegible(fecha: string): string {
   const [y, m, d] = fecha.split("-");
   return `${d}/${m}/${y}`;
-}
-
-export function saveRangosCatalogo(catalogo: CatalogoRangos): void {
-  const data = readData();
-  data.rangosCatalogo = {
-    ...catalogo,
-    actualizadoEn: new Date().toISOString(),
-  };
-  writeData(data);
-}
-
-export function getRangosCatalogo(): CatalogoRangos {
-  return readData().rangosCatalogo;
 }
