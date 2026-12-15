@@ -46,8 +46,10 @@ export async function POST(request: Request) {
         break;
       }
       case "invoice.paid": {
-        const invoice = event.data.object as Stripe.Invoice & { subscription?: string | null };
-        const subId = invoice.subscription;
+        const invoice = event.data.object as Stripe.Invoice;
+        // Desde la API "basil" el id de suscripcion vive en parent.subscription_details.
+        const subRef = invoice.parent?.subscription_details?.subscription;
+        const subId = typeof subRef === "string" ? subRef : subRef?.id;
         if (!subId) break;
         const sub = await getStripe().subscriptions.retrieve(subId);
         const meta = sub.metadata;

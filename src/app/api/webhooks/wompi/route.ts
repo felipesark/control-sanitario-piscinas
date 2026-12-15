@@ -1,43 +1,41 @@
 import { NextResponse } from "next/server";
-import { headers } from "next/headers";
 import { activateSubscription } from "@/lib/subscription-service";
-import {
-  parseWompiReferences,
-  verifyWompiSignature,
-  type WompiWebhookEvent,
-} from "@/lib/wompi";
-import type { PlanId } from "@/lib/plans";
+import { getApprovedLinkPayment, verifyWompiEvent, type WompiSignedEvent } from "@/lib/wompi";
 
 export async function POST(request: Request) {
-  const body = await request.text();
-  const hdrs = await headers();
-  const signature = hdrs.get("x-event-signature-checksum");
+  let event: WompiSignedEvent;
+  try {
+    event = JSON.parse(await request.text()) as WompiSignedEvent;
+  } catch {
+    return NextResponse.json({ error: "JSON invalido" }, { status: 400 });
+  }
 
-  if (!verifyWompiSignature(body, signature)) {
+  if (!verifyWompiEvent(event, process.env.WOMPI_INTEGRITY_SECRET)) {
     return NextResponse.json({ error: "Firma invalida" }, { status: 401 });
   }
 
-  const event = JSON.parse(body) as WompiWebhookEvent;
+  const tx = event.data.transaction as { id?: string; status?: string } | undefined;
+  if (event.event !== "transaction.updated" || tx?.status !== "APPROVED" || !tx.id) {
+    return NextResponse.json({ received: true });
+  }
 
-  if (event.event === "transaction.updated") {
-    const tx = event.data.transaction;
-    if (tx?.status === "APPROVED") {
-      const refs = parseWompiReferences(tx.customer_data?.customer_references);
-      const userId = refs.user_id;
-      const plan = refs.plan as PlanId;
-      const instalacionId = refs.instalacion_id;
-
-      if (userId && plan) {
-        await activateSubscription({
-          userId,
-          plan,
-          proveedor: "wompi",
-          instalacionId,
-          transactionId: tx.id,
-          montoCop: Math.round(tx.amount_in_cents / 100),
-        });
-      }
+  try {
+    const pago = await getApprovedLinkPayment(tx.id);
+    if (!pago) {
+      console.warn(`Wompi: transaccion ${tx.id} aprobada sin link de suscripcion reconocible`);
+      return NextResponse.json({ received: true });
     }
+    await activateSubscription({
+      userId: pago.userId,
+      plan: pago.plan,
+      proveedor: "wompi",
+      transactionId: tx.id,
+      montoCop: pago.montoCop,
+    });
+  } catch (e) {
+    // 500 para que Wompi reintente; activateSubscription ignora transacciones ya aplicadas.
+    console.error("Wompi webhook error:", e);
+    return NextResponse.json({ error: "Error procesando evento" }, { status: 500 });
   }
 
   return NextResponse.json({ received: true });

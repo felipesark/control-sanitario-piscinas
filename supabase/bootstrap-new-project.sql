@@ -29,16 +29,6 @@ alter table instalaciones enable row level security;
 alter table registros enable row level security;
 alter table visitas enable row level security;
 
-do $$ begin
-  create policy "Acceso publico instalaciones" on instalaciones for all using (true) with check (true);
-exception when duplicate_object then null; end $$;
-do $$ begin
-  create policy "Acceso publico registros" on registros for all using (true) with check (true);
-exception when duplicate_object then null; end $$;
-do $$ begin
-  create policy "Acceso publico visitas" on visitas for all using (true) with check (true);
-exception when duplicate_object then null; end $$;
-
 create table if not exists profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text,
@@ -68,6 +58,21 @@ create index if not exists idx_suscripciones_user on suscripciones(user_id);
 create index if not exists idx_suscripciones_estado on suscripciones(estado);
 
 alter table instalaciones add column if not exists user_id uuid references auth.users(id);
+
+do $$ begin
+  create policy "instalaciones propias" on instalaciones for all
+    using (user_id = auth.uid()) with check (user_id = auth.uid());
+exception when duplicate_object then null; end $$;
+do $$ begin
+  create policy "registros propios" on registros for all
+    using (exists (select 1 from instalaciones i where i.id = registros.instalacion_id and i.user_id = auth.uid()))
+    with check (exists (select 1 from instalaciones i where i.id = registros.instalacion_id and i.user_id = auth.uid()));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  create policy "visitas propias" on visitas for all
+    using (exists (select 1 from instalaciones i where i.id = visitas.instalacion_id and i.user_id = auth.uid()))
+    with check (exists (select 1 from instalaciones i where i.id = visitas.instalacion_id and i.user_id = auth.uid()));
+exception when duplicate_object then null; end $$;
 
 alter table profiles enable row level security;
 alter table suscripciones enable row level security;

@@ -31,6 +31,9 @@ export async function sincronizarConNube(): Promise<SyncResult> {
   const data = getAppData();
 
   try {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, message: "Inicie sesion para sincronizar" };
+
     for (const inst of data.instalaciones) {
       const vista: AppData = {
         ...data,
@@ -40,6 +43,7 @@ export async function sincronizarConNube(): Promise<SyncResult> {
       const configuracion = refreshConfiguracion(vista);
       const { error: errConfig } = await supabase.from("instalaciones").upsert({
         id: inst.id,
+        user_id: user.id,
         configuracion: {
           ...configuracion,
           _meta: {

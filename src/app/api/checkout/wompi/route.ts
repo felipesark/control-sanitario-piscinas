@@ -14,27 +14,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "No autenticado" }, { status: 401 });
   }
 
-  const body = await request.json() as { plan?: PlanId; instalacionId?: string };
+  const body = await request.json() as { plan?: PlanId };
 
   if (!body.plan || !["mensual", "anual"].includes(body.plan)) {
     return NextResponse.json({ error: "Plan invalido" }, { status: 400 });
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("instalacion_id")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  const instalacionId = body.instalacionId || profile?.instalacion_id || user.id;
-
   try {
-    const result = await createWompiPaymentLink({
-      userId: user.id,
-      plan: body.plan,
-      instalacionId,
-    });
-    return NextResponse.json({ url: result.url, reference: result.reference });
+    const result = await createWompiPaymentLink({ userId: user.id, plan: body.plan });
+    return NextResponse.json({ url: result.url });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Error";
     return NextResponse.json({ error: msg }, { status: 500 });

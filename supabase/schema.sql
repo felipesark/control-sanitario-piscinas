@@ -30,6 +30,4 @@ alter table instalaciones enable row level security;
 alter table registros enable row level security;
 alter table visitas enable row level security;
 
-create policy "Acceso publico instalaciones" on instalaciones for all using (true) with check (true);
-create policy "Acceso publico registros" on registros for all using (true) with check (true);
-create policy "Acceso publico visitas" on visitas for all using (true) with check (true);
+-- Politicas de acceso por dueno: ejecutar schema-payments.sql y luego fix-rls.sql.
