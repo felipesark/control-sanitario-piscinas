@@ -32,7 +32,7 @@ export async function createWompiPaymentLink(params: {
   const amountInCents = plan.precioCop * 100;
 
   const body = {
-    name: `Control Sanitario Piscinas - ${plan.nombre}`,
+    name: `Glu - ${plan.nombre}`,
     description: plan.descripcion,
     single_use: true,
     collect_shipping: false,

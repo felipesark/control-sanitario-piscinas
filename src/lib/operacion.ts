@@ -186,7 +186,7 @@ export function revisionesDelEstanque(inst: Instalacion, fijas: CampoDefinicion[
     .filter((e) => e.revision !== "ninguna")
     .map((e) => ({
       id: `equipo-${e.id}`,
-      label: `Revision: ${e.nombre || TIPO_EQUIPO_LABEL[e.tipo]}`,
+      label: `Revisión: ${e.nombre || TIPO_EQUIPO_LABEL[e.tipo]}`,
       frecuencia: e.revision as Exclude<RevisionEquipo, "ninguna">,
       tipo: "checkbox",
       grupo: "Mantenimiento",

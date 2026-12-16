@@ -38,6 +38,37 @@ export interface Operador {
   id: string;
   nombre: string;
   identificacion: string;
+  /** PIN de 4 numeros para firmar: solo se guarda su hash (SHA-256 con sal). */
+  pinHash?: string;
+  pinSalt?: string;
+}
+
+/** Quien firmo un momento del dia con su PIN. */
+export interface FirmaPin {
+  personaId: string;
+  nombre: string;
+  rol: "Piscinero" | "Salvavidas";
+  fecha: string;
+}
+
+export type TipoEvento =
+  | "contaminacion"
+  | "accidente"
+  | "derrame"
+  | "averia"
+  | "cierre_temporal"
+  | "vaciado"
+  | "retrolavado"
+  | "plaguicidas"
+  | "observacion";
+
+/** Evento del libro: hora, persona y estanque se anotan solos. */
+export interface EventoEstanque {
+  id: string;
+  tipo: TipoEvento;
+  hora: string;
+  nota: string;
+  firma: FirmaPin;
 }
 
 /** Datos del establecimiento (administracion). */
@@ -356,6 +387,11 @@ export interface RegistroDiario {
   observaciones: string;
   firmaOperador: string | null;
   firmaFecha: string | null;
+  /** Firmas con PIN por momento (inicio, cierre y medicion de verificacion). */
+  firmas: Partial<Record<MomentoDia, FirmaPin>>;
+  /** Hora de la medicion de verificacion ("Nueva medicion"); vacia si no hubo. */
+  horaVerificacion: string;
+  eventos: EventoEstanque[];
   bloqueado: boolean;
   /** Rastro de correcciones posteriores a firmas previas. */
   correcciones: CorreccionRegistro[];

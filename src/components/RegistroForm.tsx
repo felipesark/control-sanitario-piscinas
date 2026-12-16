@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import type {
   FaseOperacion,
+  FuncionProducto,
   Instalacion,
+  MomentoDia,
   MotivoFalla,
   RegistroDiario,
   ValorAceptable,
 } from "@/lib/types";
 import {
   DISPOSITIVOS_SEGURIDAD,
-  FASE_LABEL,
-  FRECUENCIA_LABEL,
   LABORES_OPERACION,
   MANTENIMIENTO_REPARACIONES,
   MOTIVO_FALLA_LABEL,
@@ -29,18 +30,17 @@ import {
   setBanistasZona,
 } from "@/lib/storage";
 import {
+  estadoValor,
   evaluarRegistro,
   LIMITES_FISICOS,
   obtenerRangos,
-  textoRango,
-  estadoValor,
+  type CatalogoRangos,
   type RangoLegal,
 } from "@/lib/rangos-legales";
 import {
   faseDesbloqueada,
   faseFinal,
   filtrarCamposPorVencimiento,
-  ORDEN_FASES,
   parametrosPeriodicosVisibles,
   siguienteFaseDisponible,
   sugerenciaAjuste,
@@ -59,149 +59,140 @@ import {
   revisionesDelEstanque,
   volumenRecirculado,
 } from "@/lib/operacion";
-import { AlertasPanel } from "@/components/AlertasPanel";
-import { MedidaInput } from "@/components/MedidaInput";
-import { SignaturePad } from "@/components/SignaturePad";
-import { Field, NumberInput, SaveButton, SectionCard, SelectInput, TextArea, TextInput, ToggleRow } from "@/components/ui";
+import { estadoEstanque, firmaDe, horaLegible, numero, type PersonaFirma } from "@/lib/estado-estanque";
+import { identificarPorPin } from "@/lib/pin";
+import {
+  Aviso,
+  BotonPrincipal,
+  BotonSecundario,
+  CajaNumero,
+  Check,
+  MedidasConTeclado,
+  Opcion,
+  PantallaPaso,
+  PinPad,
+  Pregunta,
+  Tarjeta,
+  type CampoMedida,
+} from "@/components/flujo";
+
+export type Flujo = FaseOperacion | "verificacion";
 
 interface RegistroFormProps {
   fecha: string;
   instalacion: Instalacion;
-  zonaHumedaNombre: string;
-  catalogoRangos: import("@/lib/rangos/types").CatalogoRangos;
-  operadores: { id: string; nombre: string }[];
-  salvavidas: { id: string; nombre: string }[];
-  onSaved?: () => void;
+  catalogoRangos: CatalogoRangos;
+  personas: PersonaFirma[];
+  /** Lo que se pidio desde Hoy; "verificacion" es la "Nueva medicion". */
+  flujoPedido?: Flujo;
+  onSalir: () => void;
 }
 
-type Slot = "inicio" | "cierre";
+type Vista = "paso" | "alerta" | "productos" | "falla-seg" | "falla-otro";
+type PasoId = "agua" | "medida" | "revision" | "dia" | "firma";
+type Quimico = "ph" | "cloroLibre" | "cloroTotal" | "potencialOxidacion";
 
-/** Pregunta de un toque: la opcion que cumple aparece en verde como guia. */
-function UnToque<T extends string | boolean>({
-  value,
-  onChange,
-  opciones,
-}: {
-  value: T | null;
-  onChange: (v: T) => void;
-  opciones: { valor: T; label: string; cumple?: boolean }[];
-}) {
-  return (
-    <div className="grid grid-cols-2 gap-2">
-      {opciones.map((o) => {
-        const activo = value === o.valor;
-        const color = o.cumple
-          ? activo
-            ? "border-emerald-600 bg-emerald-600 text-white"
-            : "border-emerald-500 text-emerald-600"
-          : activo
-            ? "border-red-600 bg-red-600 text-white"
-            : "border-[var(--border)] text-[var(--foreground)]";
-        return (
-          <button
-            key={String(o.valor)}
-            type="button"
-            aria-pressed={activo}
-            onClick={() => onChange(o.valor)}
-            className={`rounded-xl border-2 px-3 py-2.5 text-sm font-semibold transition ${color}`}
-          >
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
-  );
+const PASOS: Record<Flujo, { id: PasoId; titulo: string }[]> = {
+  inicio: [
+    { id: "agua", titulo: "Mira el agua" },
+    { id: "medida", titulo: "Mide el agua" },
+    { id: "revision", titulo: "Productos y revisión" },
+    { id: "firma", titulo: "Firma" },
+  ],
+  cierre: [
+    { id: "medida", titulo: "Segunda medición" },
+    { id: "dia", titulo: "El día" },
+    { id: "firma", titulo: "Firma" },
+  ],
+  verificacion: [
+    { id: "medida", titulo: "Nueva medición" },
+    { id: "firma", titulo: "Firma" },
+  ],
+};
+
+const ETIQUETA: Record<Flujo, string> = { inicio: "Inicio", cierre: "Cierre", verificacion: "Nueva medición" };
+
+/** "Cerramiento (puertas, chapas...)" -> ["Cerramiento", "Puertas, chapas..."] */
+function partes(label: string): [string, string | undefined] {
+  const m = /^(.*?)\s*[(,]\s*(.*?)\)?$/.exec(label);
+  if (!m) return [label, undefined];
+  return [m[1], m[2].charAt(0).toUpperCase() + m[2].slice(1)];
 }
 
-/** Lista con "Todo en orden" o marcar el que falla; con "No aceptable" pide que pasa. */
-function Revision({
-  titulo,
-  descripcion,
-  items,
-  valores,
-  fallas,
-  prefijo,
-  invalidos,
-  onChange,
-}: {
-  titulo: string;
-  descripcion: string;
-  items: CampoDefinicion[];
-  valores: Record<string, ValorAceptable | null>;
-  fallas: Record<string, MotivoFalla>;
-  prefijo: string;
-  invalidos: Set<string>;
-  onChange: (valores: Record<string, ValorAceptable | null>, fallas: Record<string, MotivoFalla>) => void;
-}) {
-  const visibles = items.filter((i) => i.id in valores);
-  if (!visibles.length) return null;
-  return (
-    <SectionCard title={titulo} description={descripcion}>
-      <button
-        type="button"
-        onClick={() => {
-          const sinFallas = { ...fallas };
-          visibles.forEach((i) => delete sinFallas[i.id]);
-          onChange(Object.fromEntries(visibles.map((i) => [i.id, "aceptable"])), sinFallas);
-        }}
-        className="w-full rounded-xl border-2 border-emerald-500 py-2.5 text-sm font-semibold text-emerald-600"
-      >
-        Todo en orden
-      </button>
-      {visibles.map((item) => (
-        <Field key={item.id} label={item.label} invalid={invalidos.has(`${prefijo}-${item.id}`)}>
-          <UnToque<ValorAceptable>
-            value={valores[item.id]}
-            onChange={(v) => {
-              const nf = { ...fallas };
-              if (v === "aceptable") delete nf[item.id];
-              onChange({ ...valores, [item.id]: v }, nf);
-            }}
-            opciones={[
-              { valor: "aceptable", label: "Aceptable", cumple: true },
-              { valor: "no_aceptable", label: "No aceptable" },
-            ]}
-          />
-          {valores[item.id] === "no_aceptable" ? (
-            <SelectInput
-              className="mt-2"
-              aria-label={`Que pasa con ${item.label}`}
-              value={fallas[item.id] ?? ""}
-              onChange={(e) => onChange(valores, { ...fallas, [item.id]: e.target.value as MotivoFalla })}
-            >
-              <option value="">¿Qué pasa?</option>
-              {(Object.keys(MOTIVO_FALLA_LABEL) as MotivoFalla[]).map((m) => (
-                <option key={m} value={m}>
-                  {MOTIVO_FALLA_LABEL[m]}
-                </option>
-              ))}
-            </SelectInput>
-          ) : null}
-        </Field>
-      ))}
-    </SectionCard>
-  );
+function rangoCorto(r: RangoLegal | undefined): string | undefined {
+  if (!r) return undefined;
+  const u = r.unidad && !/^(unidades|upH|pH)$/i.test(r.unidad) ? ` ${r.unidad}` : "";
+  if (r.min !== undefined && r.max !== undefined) return `Rango ${numero(r.min)} a ${numero(r.max)}${u}`;
+  if (r.max !== undefined) return `Máximo ${numero(r.max)}${u}`;
+  if (r.min !== undefined) return `Mínimo ${numero(r.min)}${u}`;
+  return undefined;
 }
 
-export function RegistroForm({
-  fecha,
-  instalacion,
-  zonaHumedaNombre,
-  catalogoRangos,
-  operadores,
-  salvavidas,
-  onSaved,
-}: RegistroFormProps) {
+const PARAM_DE_ALERTA: Record<string, { param: "ph" | "cloroLibre" | "cloroCombinado"; label: string; campo: Quimico }> = {
+  ph: { param: "ph", label: "pH", campo: "ph" },
+  cloro: { param: "cloroLibre", label: "Cloro libre", campo: "cloroLibre" },
+  combinado: { param: "cloroCombinado", label: "Cloro combinado", campo: "cloroTotal" },
+};
+
+function funcionParaAjuste(param: string, valor: number, rango: RangoLegal | undefined): FuncionProducto | null {
+  const bajo = rango?.min !== undefined && valor < rango.min;
+  if (param === "ph") return bajo ? "elevador_ph" : "reductor_ph";
+  if (param === "cloroLibre") return bajo ? "desinfectante" : "neutralizador";
+  if (param === "cloroCombinado") return "desinfectante";
+  return null;
+}
+
+function validarVerificacion(r: RegistroDiario): ErrorValidacion[] {
+  const q = r.calidadQuimica;
+  const e: ErrorValidacion[] = [];
+  if (q.ph.verificacion === null) e.push({ id: "ph-verificacion", mensaje: "Falta el pH." });
+  if (q.cloroLibre.verificacion === null) e.push({ id: "cloroLibre-verificacion", mensaje: "Falta el cloro libre." });
+  if (q.cloroTotal.verificacion === null) e.push({ id: "cloroTotal-verificacion", mensaje: "Falta el cloro total." });
+  const libre = q.cloroLibre.verificacion;
+  const total = q.cloroTotal.verificacion;
+  if (libre !== null && total !== null && total < libre) {
+    e.push({ id: "cloroTotal-verificacion", mensaje: "El cloro total no puede ser menor que el libre." });
+  }
+  return e;
+}
+
+function pertenece(paso: PasoId, slot: MomentoDia, id: string): boolean {
+  switch (paso) {
+    case "agua":
+      return id.startsWith("fisica-");
+    case "medida":
+      return (
+        id.endsWith(`-${slot}`) ||
+        ["temperatura", "temperaturaAire", "humedadRelativa", "co2", "orden", "motivoFueraFranja"].includes(id) ||
+        (id.startsWith("param-") && id !== "param-cloradorFuncionando")
+      );
+    case "revision":
+      return id === "productos" || id.startsWith("seg-") || id.startsWith("otro-") || id === "param-cloradorFuncionando";
+    case "dia":
+      return id === "banistas" || id === "reposicion" || id.startsWith("horas-");
+    default:
+      return false;
+  }
+}
+
+/** Cuantas respuestas faltan: una por pregunta (las revisiones cuentan como una). */
+function faltantes(errores: ErrorValidacion[]): number {
+  return new Set(errores.map((e) => (e.id.startsWith("seg-") ? "seg" : e.id.startsWith("otro-") ? "otro" : e.id))).size;
+}
+
+export function RegistroForm({ fecha, instalacion, catalogoRangos, personas, flujoPedido, onSalir }: RegistroFormProps) {
   const [registro, setRegistro] = useState<RegistroDiario | null>(null);
   const [historial, setHistorial] = useState<RegistroDiario[]>([]);
-  const [fase, setFase] = useState<FaseOperacion>("inicio");
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [errores, setErrores] = useState<ErrorValidacion[]>([]);
-  const [motivoCorreccion, setMotivoCorreccion] = useState("");
-  const [mostrarCorreccion, setMostrarCorreccion] = useState(false);
+  const [flujo, setFlujo] = useState<Flujo>("inicio");
   const [paso, setPaso] = useState(0);
-  const topRef = useRef<HTMLDivElement>(null);
+  const [vista, setVista] = useState<Vista>("paso");
+  const [campoActivo, setCampoActivo] = useState(0);
+  const [errores, setErrores] = useState<ErrorValidacion[]>([]);
+  const [itemFalla, setItemFalla] = useState<string | null>(null);
+  const [verLabores, setVerLabores] = useState(false);
+  const [noAplicoCierre, setNoAplicoCierre] = useState(false);
+  const [cantidadAlerta, setCantidadAlerta] = useState<number | null>(null);
+  const [motivoCorreccion, setMotivoCorreccion] = useState("");
 
   const op = instalacion.operacion;
   const esCubierta = instalacion.presentacion === "cubierta";
@@ -230,31 +221,51 @@ export function RegistroForm({
     if (banistasZona !== null) {
       loaded.condiciones = { ...loaded.condiciones, numeroBanistas: banistasZona };
     }
+    if (flujoPedido === "verificacion") {
+      // Cada "Nueva medicion" se escribe desde cero.
+      const q = loaded.calidadQuimica;
+      loaded.calidadQuimica = {
+        ...q,
+        ph: { ...q.ph, verificacion: null },
+        cloroLibre: { ...q.cloroLibre, verificacion: null },
+        cloroTotal: { ...q.cloroTotal, verificacion: null },
+        cloroCombinado: { ...q.cloroCombinado, verificacion: null },
+      };
+    }
     setRegistro(loaded);
     setHistorial(listRegistros(instalacion.id).filter((r) => r.fecha !== fecha));
-    setFase(siguienteFaseDisponible(loaded, instalacion));
+    setFlujo(
+      flujoPedido === "verificacion" || (flujoPedido && faseDesbloqueada(loaded, flujoPedido, instalacion))
+        ? flujoPedido
+        : siguienteFaseDisponible(loaded, instalacion),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ver configKey
-  }, [fecha, instalacion.id, instalacion.zonaHumedaId, configKey]);
+  }, [fecha, instalacion.id, instalacion.zonaHumedaId, configKey, flujoPedido]);
 
-  if (!registro) return <p className="p-4 text-sm text-[var(--muted)]">Cargando registro...</p>;
+  if (!registro) return <p className="p-6 text-sm text-[var(--muted)]">Cargando registro...</p>;
 
+  const etiqueta = `${ETIQUETA[flujo]} · ${instalacion.nombre}`;
   const faltan = faltantesActivacion(instalacion);
   if (faltan.length && registro.estadoDia !== "cerrado") {
     return (
-      <SectionCard title="Estanque sin activar" description="El administrador debe completar estos datos en Configuración.">
-        <ul className="list-disc pl-5 text-sm">
-          {faltan.map((f) => (
-            <li key={f}>{f}</li>
-          ))}
-        </ul>
-      </SectionCard>
+      <PantallaPaso etiqueta={etiqueta} onVolver={onSalir} titulo="Estanque sin activar" descripcion="El administrador debe completar estos datos en Configuración.">
+        <Tarjeta>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {faltan.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        </Tarjeta>
+      </PantallaPaso>
     );
   }
 
+  const slot: MomentoDia = flujo;
+  const fase: FaseOperacion = flujo === "verificacion" ? (registro.progreso.inicio ? "cierre" : "inicio") : flujo;
   const cerrado = registro.estadoDia === "cerrado" || registro.bloqueado;
+  const yaFirmado = flujo !== "verificacion" && (registro.progreso[flujo] || cerrado);
   const conPublico = diaConPublico(instalacion, registro);
   const final = faseFinal(registro, instalacion);
-  const soloLectura = cerrado || (fase === "inicio" && registro.progreso.inicio);
   const ctx = {
     tipoEstructura: instalacion.tipoEstructura,
     categoria: instalacion.categoria,
@@ -262,16 +273,13 @@ export function RegistroForm({
     aforo: instalacion.maximoBanistas,
   };
   const rangos = obtenerRangos(ctx, null, catalogoRangos);
-  const alertas = evaluarRegistro(registro, ctx, catalogoRangos);
-  const criticos = alertas.filter((a) => a.nivel === "critico");
-  const invalidos = new Set(errores.map((e) => e.id));
-  const periodicos = parametrosPeriodicosVisibles(fecha, historial, instalacion);
-  const presion = registro.condiciones.presionTrabajo;
-  const tocaLavarFiltro = presion !== null && op.presionNormalPsi !== null && presion >= op.presionNormalPsi + 10;
+  const periodicos = flujo === "inicio" ? parametrosPeriodicosVisibles(fecha, historial, instalacion) : [];
   const productos = [...op.productos].sort(
     (a, b) => Number(b.funcion === "desinfectante") - Number(a.funcion === "desinfectante"),
   );
   const laboresDelDia = LABORES_OPERACION.filter((l) => l.grupo !== "Semanales");
+  const diarias = laboresDelDia.filter((l) => l.grupo === "Diarias");
+  const todasDiarias = diarias.every((l) => registro.labores[l.id]);
   const laboresSemanales = filtrarCamposPorVencimiento(
     LABORES_OPERACION.filter((l) => l.grupo === "Semanales" && (l.id !== "atracciones" || op.tieneAtracciones)),
     fecha,
@@ -285,355 +293,386 @@ export function RegistroForm({
     "mantenimiento",
   );
   const horaCierre = registro.condiciones.horaFinal || horaActual();
-  const fueraDeFranja = !dentroDeFranja(instalacion, fecha, horaCierre);
+  const fueraDeFranja = flujo === "cierre" && !dentroDeFranja(instalacion, fecha, horaCierre);
   const franja = franjaDelDia(instalacion, fecha);
+  const pasos = PASOS[flujo];
+  const pasoActual = Math.min(paso, pasos.length - 1);
+  const actual = pasos[pasoActual];
 
-  const validar = (r: RegistroDiario) => validarFase(r, fase, historial, instalacion);
+  // El cierre se valida con la hora actual para saber ya si esta fuera de la franja.
+  const prueba: RegistroDiario =
+    flujo === "cierre" ? { ...registro, condiciones: { ...registro.condiciones, horaFinal: horaCierre } } : registro;
+  const erroresDe = (p: PasoId) =>
+    flujo === "verificacion"
+      ? validarVerificacion(registro).filter((e) => pertenece(p, slot, e.id))
+      : validarFase(prueba, flujo, historial, instalacion).filter((e) => pertenece(p, slot, e.id));
 
   const update = (partial: Partial<RegistroDiario>) => {
-    if (soloLectura) return;
+    if (yaFirmado) return;
     const next = { ...registro, ...partial };
     setRegistro(next);
-    setSaved(false);
-    if (errores.length) setErrores(validar(next).filter((e) => invalidos.has(e.id)));
+    if (errores.length) setErrores([]);
   };
 
-  const setQuimica = (
-    campo: "ph" | "cloroLibre" | "cloroTotal" | "potencialOxidacion",
-    slot: Slot,
-    value: number | null,
-  ) => {
-    const q = { ...registro.calidadQuimica, [campo]: { ...registro.calidadQuimica[campo], [slot]: value } };
-    const libre = q.cloroLibre[slot];
-    const total = q.cloroTotal[slot];
+  const irA = (i: number) => {
+    setPaso(i);
+    setVista("paso");
+    setErrores([]);
+    setCampoActivo(0);
+    window.scrollTo({ top: 0 });
+  };
+
+  const siguiente = () => {
+    const errs = erroresDe(actual.id);
+    if (errs.length) return setErrores(errs);
+    irA(pasoActual + 1);
+  };
+
+  const setQuimica = (campo: Quimico, s: MomentoDia, value: number | null) => {
+    const q = { ...registro.calidadQuimica, [campo]: { ...registro.calidadQuimica[campo], [s]: value } };
+    const libre = q.cloroLibre[s];
+    const total = q.cloroTotal[s];
     // Cloro combinado = total − libre; lo calcula la app.
     q.cloroCombinado = {
       ...q.cloroCombinado,
-      [slot]: libre !== null && total !== null && total >= libre ? Math.round((total - libre) * 100) / 100 : null,
+      [s]: libre !== null && total !== null && total >= libre ? Math.round((total - libre) * 100) / 100 : null,
     };
     update({ calidadQuimica: q });
   };
 
-  const medida = (
-    label: string,
-    value: number | null,
-    onChange: (v: number | null) => void,
-    opts: { rango?: RangoLegal; limite?: string; id?: string; sugerencia?: string | null; hint?: string } = {},
-  ) => (
-    <Field label={label} invalid={opts.id ? invalidos.has(opts.id) : false} hint={opts.hint}>
-      <MedidaInput
-        value={value}
-        onChange={onChange}
-        rango={opts.rango}
-        limite={opts.limite ? LIMITES_FISICOS[opts.limite] : undefined}
-      />
-      {opts.sugerencia ? (
-        <span className="mt-1 block text-xs font-medium text-amber-600">Toca: {opts.sugerencia}</span>
-      ) : null}
-    </Field>
-  );
+  const estado = (v: number | null, r?: RangoLegal) => (v !== null && r ? estadoValor(v, r) : null);
 
-  const mediciones = (slot: Slot) => {
-    const q = registro.calidadQuimica;
-    const c = registro.condiciones;
-    const combinado = q.cloroCombinado[slot];
-    const estadoComb =
-      combinado !== null && rangos.cloroCombinado ? estadoValor(combinado, rangos.cloroCombinado) : null;
-    return (
-      <SectionCard
-        title={slot === "inicio" ? "Primera medición" : "Segunda medición"}
-        description="El rango se muestra debajo; fuera de rango hay que escribir el valor dos veces."
-      >
-        {medida("pH", q.ph[slot], (v) => setQuimica("ph", slot, v), {
-          rango: rangos.ph,
-          limite: "ph",
-          id: `ph-${slot}`,
-          sugerencia: sugerenciaAjuste("ph", q.ph[slot], rangos.ph, instalacion),
-        })}
-        {medida("Cloro residual libre (mg/L)", q.cloroLibre[slot], (v) => setQuimica("cloroLibre", slot, v), {
-          rango: rangos.cloroLibre,
-          limite: "cloroLibre",
-          id: `cloroLibre-${slot}`,
-          sugerencia: sugerenciaAjuste("cloroLibre", q.cloroLibre[slot], rangos.cloroLibre, instalacion),
-        })}
-        {medida("Cloro total (mg/L)", q.cloroTotal[slot], (v) => setQuimica("cloroTotal", slot, v), {
-          limite: "cloroTotal",
-          id: `cloroTotal-${slot}`,
-        })}
-        <p
-          className={`text-sm ${estadoComb === "fuera" ? "font-semibold text-red-600" : estadoComb ? "text-emerald-600" : "text-[var(--muted)]"}`}
-        >
-          Cloro combinado (calculado): {combinado ?? "—"} mg/L
-          {rangos.cloroCombinado ? ` · ${textoRango(rangos.cloroCombinado)}` : ""}
-        </p>
-        {slot === "inicio"
-          ? medida("ORP (mV)", q.potencialOxidacion.inicio, (v) => setQuimica("potencialOxidacion", "inicio", v), {
-              rango: rangos.orp,
-              limite: "orp",
-              id: "orp-inicio",
-              hint: "Requiere medidor de ORP",
-            })
-          : null}
-        {slot === "inicio" && esCubierta ? (
-          <>
-            {medida("Temperatura del agua (°C)", q.temperatura, (v) => update({ calidadQuimica: { ...q, temperatura: v } }), {
-              rango: rangos.temperaturaAgua,
-              limite: "temperaturaAgua",
-              id: "temperatura",
-            })}
-            {medida("Temperatura del aire (°C)", c.temperaturaAire, (v) => update({ condiciones: { ...c, temperaturaAire: v } }), {
-              limite: "temperaturaAire",
-              id: "temperaturaAire",
-              hint: "1 a 3 °C por encima del agua",
-            })}
-            {medida("Humedad relativa (%)", c.humedadRelativa, (v) => update({ condiciones: { ...c, humedadRelativa: v } }), {
-              rango: rangos.humedadRelativa,
-              limite: "humedadRelativa",
-              id: "humedadRelativa",
-            })}
-            {medida("CO₂ (ppm)", c.co2, (v) => update({ condiciones: { ...c, co2: v } }), {
-              rango: { min: 400, max: 600, unidad: "ppm", norma: "Res. 929/2026 tabla 3" },
-              limite: "co2",
-              id: "co2",
-            })}
-          </>
-        ) : null}
-      </SectionCard>
-    );
-  };
-
-  const productosAplicados = (f: FaseOperacion) => {
-    const cantidad = (id: string) =>
-      registro.productosAplicados.find((p) => p.productoId === id && p.fase === f)?.cantidad ?? null;
-    const setCantidad = (id: string, v: number | null) => {
-      const resto = registro.productosAplicados.filter((p) => !(p.productoId === id && p.fase === f));
-      update({
-        productosAplicados: v === null || !(v > 0) ? resto : [...resto, { productoId: id, cantidad: v, fase: f }],
-        noAplicoProductos: f === "inicio" && v ? false : registro.noAplicoProductos,
+  // --- Medidas del paso con teclado ---
+  const q = registro.calidadQuimica;
+  const c = registro.condiciones;
+  const quimico = (campo: Quimico, label: string, detalle: string | undefined, r: RangoLegal | undefined, limite: string): CampoMedida => ({
+    id: `${campo}-${slot}`,
+    label,
+    detalle,
+    valor: q[campo][slot],
+    onChange: (v) => setQuimica(campo, slot, v),
+    estado: estado(q[campo][slot], r),
+    limite: LIMITES_FISICOS[limite],
+  });
+  const campos: CampoMedida[] = [
+    quimico("ph", "pH", rangoCorto(rangos.ph), rangos.ph, "ph"),
+    quimico("cloroLibre", "Cloro libre", rangoCorto(rangos.cloroLibre), rangos.cloroLibre, "cloroLibre"),
+    {
+      ...quimico(
+        "cloroTotal",
+        "Cloro total",
+        rangos.cloroCombinado?.max !== undefined ? `Combinado máx. ${numero(rangos.cloroCombinado.max)} mg/L` : undefined,
+        undefined,
+        "cloroTotal",
+      ),
+      estado: estado(q.cloroCombinado[slot], rangos.cloroCombinado),
+    },
+  ];
+  if (flujo === "inicio") {
+    campos.push({
+      ...quimico("potencialOxidacion", "ORP", rangoCorto(rangos.orp) ?? "Requiere medidor de ORP", rangos.orp, "orp"),
+      id: "orp-inicio",
+    });
+    if (esCubierta) {
+      campos.push(
+        {
+          id: "temperatura",
+          label: "Temperatura del agua",
+          detalle: rangoCorto(rangos.temperaturaAgua) ?? "°C",
+          valor: q.temperatura,
+          onChange: (v) => update({ calidadQuimica: { ...q, temperatura: v } }),
+          estado: estado(q.temperatura, rangos.temperaturaAgua),
+          limite: LIMITES_FISICOS.temperaturaAgua,
+        },
+        {
+          id: "temperaturaAire",
+          label: "Temperatura del aire",
+          detalle: "1 a 3 °C por encima del agua",
+          valor: c.temperaturaAire,
+          onChange: (v) => update({ condiciones: { ...c, temperaturaAire: v } }),
+          limite: LIMITES_FISICOS.temperaturaAire,
+        },
+        {
+          id: "humedadRelativa",
+          label: "Humedad relativa",
+          detalle: rangoCorto(rangos.humedadRelativa) ?? "%",
+          valor: c.humedadRelativa,
+          onChange: (v) => update({ condiciones: { ...c, humedadRelativa: v } }),
+          estado: estado(c.humedadRelativa, rangos.humedadRelativa),
+          limite: LIMITES_FISICOS.humedadRelativa,
+        },
+        {
+          id: "co2",
+          label: "CO₂",
+          detalle: "Rango 400 a 600 ppm",
+          valor: c.co2,
+          onChange: (v) => update({ condiciones: { ...c, co2: v } }),
+          estado: estado(c.co2, { min: 400, max: 600, unidad: "ppm", norma: "Res. 929/2026 tabla 3" }),
+          limite: LIMITES_FISICOS.co2,
+        },
+      );
+    }
+    for (const p of periodicos) {
+      if (p.id === "cloradorFuncionando") continue;
+      if (p.id === "presionTrabajo" || p.id === "caudalFlujometro") {
+        const id = p.id;
+        campos.push({
+          id: `param-${id}`,
+          label: id === "presionTrabajo" ? "Presión del manómetro" : "Caudal del flujómetro",
+          detalle: `Toca esta semana · ${p.unidad}`,
+          valor: c[id],
+          onChange: (v) => update({ condiciones: { ...c, [id]: v } }),
+          limite: id === "presionTrabajo" ? LIMITES_FISICOS.presion : undefined,
+        });
+        continue;
+      }
+      const id = p.id as "temperatura" | "acidoCianurico" | "alcalinidadTotal" | "durezaCalcica";
+      const clave = id === "temperatura" ? "temperaturaAgua" : id;
+      campos.push({
+        id: `param-${id}`,
+        label: p.label.replace(/\s*\(.*\)$/, ""),
+        detalle: `Toca esta semana · ${rangoCorto(rangos[clave]) ?? p.unidad}`,
+        valor: q[id],
+        onChange: (v) => update({ calidadQuimica: { ...q, [id]: v } }),
+        estado: estado(q[id], rangos[clave]),
+        limite: LIMITES_FISICOS[clave],
       });
-    };
-    const delInicio = registro.productosAplicados.filter((p) => p.fase === "inicio");
+    }
+  }
+
+  const criticosSlot = () =>
+    evaluarRegistro(prueba, ctx, catalogoRangos).filter((a) => a.nivel === "critico" && a.id.endsWith(`-${slot}`));
+
+  const terminarMedidas = () => {
+    const errs = erroresDe("medida");
+    if (errs.length) return setErrores(errs);
+    setErrores([]);
+    if (criticosSlot().length) {
+      setCantidadAlerta(null);
+      setVista("alerta");
+      return;
+    }
+    irA(pasoActual + 1);
+  };
+
+  // --- Productos ---
+  const aplicados = (f: FaseOperacion) => registro.productosAplicados.filter((p) => p.fase === f);
+  const textoProductos = (f: FaseOperacion) =>
+    aplicados(f)
+      .map((p) => {
+        const prod = op.productos.find((x) => x.id === p.productoId);
+        return `${prod?.nombre ?? "Producto"} ${numero(p.cantidad)} ${prod?.unidad ?? ""}`.trim();
+      })
+      .join(" · ");
+  const setCantidad = (f: FaseOperacion, id: string, v: number | null) => {
+    const resto = registro.productosAplicados.filter((p) => !(p.productoId === id && p.fase === f));
+    update({
+      productosAplicados: v === null || !(v > 0) ? resto : [...resto, { productoId: id, cantidad: v, fase: f }],
+      noAplicoProductos: f === "inicio" && v ? false : registro.noAplicoProductos,
+    });
+    if (f === "cierre" && v) setNoAplicoCierre(false);
+  };
+
+  // --- Revisiones ---
+  const revisionDe = (prefijo: "seg" | "otro") =>
+    prefijo === "seg"
+      ? { titulo: "Dispositivos de seguridad", items: DISPOSITIVOS_SEGURIDAD, valores: registro.dispositivosSeguridad, clave: "dispositivosSeguridad" as const }
+      : { titulo: "Otros elementos", items: OTROS_ELEMENTOS, valores: registro.otrosElementos, clave: "otrosElementos" as const };
+
+  const setRevision = (
+    prefijo: "seg" | "otro",
+    valores: Record<string, ValorAceptable | null>,
+    fallas: Record<string, MotivoFalla> = registro.fallas,
+  ) => update({ [revisionDe(prefijo).clave]: valores, fallas });
+
+  const tarjetaRevision = (prefijo: "seg" | "otro") => {
+    const { titulo, items, valores } = revisionDe(prefijo);
+    const visibles = items.filter((i) => i.id in valores);
+    if (!visibles.length) return null;
+    const nombres = visibles.map((i) => partes(i.label)[0].toLowerCase()).join(" · ");
+    const fallan = visibles.filter((i) => valores[i.id] === "no_aceptable");
+    const todoOk = visibles.every((i) => valores[i.id] === "aceptable");
     return (
-      <SectionCard
-        title={f === "inicio" ? "Productos químicos aplicados" : "Productos aplicados después del inicio"}
-        description="Toque el producto y escriba la cantidad (Res. 234, Art. 16)."
-      >
-        <div data-invalid={invalidos.has("productos") || undefined} className="space-y-3">
-          {f === "cierre" && delInicio.length ? (
-            <p className="text-xs text-[var(--muted)]">
-              En el inicio:{" "}
-              {delInicio
-                .map((p) => {
-                  const prod = op.productos.find((x) => x.id === p.productoId);
-                  return `${prod?.nombre ?? "?"} ${p.cantidad} ${prod?.unidad ?? ""}`;
-                })
-                .join(" · ")}
-            </p>
-          ) : null}
-          {productos.map((p) => (
-            <Field key={p.id} label={`${p.nombre} (${p.unidad})`}>
-              <NumberInput
-                min={0}
-                value={cantidad(p.id) ?? ""}
-                onChange={(e) => setCantidad(p.id, e.target.value === "" ? null : Number(e.target.value))}
-              />
-            </Field>
-          ))}
-          {f === "inicio" ? (
-            <ToggleRow
-              label="No apliqué productos"
-              checked={registro.noAplicoProductos}
-              onChange={(v) =>
-                update({
-                  noAplicoProductos: v,
-                  productosAplicados: v
-                    ? registro.productosAplicados.filter((x) => x.fase !== "inicio")
-                    : registro.productosAplicados,
-                })
-              }
-            />
-          ) : null}
-          {invalidos.has("productos") ? (
-            <p className="text-xs font-medium text-red-600">
-              Registre los productos o marque &quot;No apliqué productos&quot;.
-            </p>
-          ) : null}
+      <Tarjeta>
+        <p className="font-bold">{titulo}</p>
+        <p className="mt-0.5 text-sm text-[var(--muted)]">
+          {prefijo === "seg" ? `Los ${visibles.length} instalados: ${nombres}` : nombres.charAt(0).toUpperCase() + nombres.slice(1)}
+        </p>
+        {fallan.length ? (
+          <ul className="mt-2 space-y-0.5 text-sm font-semibold text-[var(--bad)]">
+            {fallan.map((i) => (
+              <li key={i.id} className="flex items-center gap-1.5">
+                <Aviso />
+                {partes(i.label)[0]}
+                {registro.fallas[i.id] ? `: ${MOTIVO_FALLA_LABEL[registro.fallas[i.id]]}` : ""}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div className="mt-2.5 grid grid-cols-2 gap-2">
+          <Opcion
+            activo={todoOk}
+            tono="cumple"
+            onClick={() => {
+              const sinFallas = { ...registro.fallas };
+              visibles.forEach((i) => delete sinFallas[i.id]);
+              setRevision(prefijo, Object.fromEntries(visibles.map((i) => [i.id, "aceptable"])), sinFallas);
+            }}
+          >
+            Todo en orden
+          </Opcion>
+          <Opcion
+            activo={fallan.length > 0}
+            tono="falla"
+            onClick={() => {
+              // Al entrar, lo que no se ha tocado queda Aceptable: solo se marca lo que falla.
+              setRevision(prefijo, Object.fromEntries(visibles.map((i) => [i.id, valores[i.id] ?? "aceptable"])));
+              setItemFalla(fallan[0]?.id ?? null);
+              setVista(`falla-${prefijo}`);
+            }}
+          >
+            Algo falla
+          </Opcion>
         </div>
-      </SectionCard>
+      </Tarjeta>
     );
   };
 
-  const periodicosBloque = periodicos.length ? (
-    <SectionCard title="Lo que toca esta semana" description="Aparece a los 7 días de la última vez que se registró.">
-      {periodicos.map((c) => {
-        if (c.id === "cloradorFuncionando") {
-          return (
-            <Field key={c.id} label={c.label} invalid={invalidos.has(`param-${c.id}`)}>
-              <UnToque<boolean>
-                value={registro.condiciones.cloradorFuncionando}
-                onChange={(v) => update({ condiciones: { ...registro.condiciones, cloradorFuncionando: v } })}
-                opciones={[
-                  { valor: true, label: "Sí", cumple: true },
-                  { valor: false, label: "No" },
-                ]}
-              />
-            </Field>
-          );
-        }
-        if (c.id === "presionTrabajo" || c.id === "caudalFlujometro") {
-          const id = c.id;
-          return (
-            <div key={id}>
-              {medida(c.label, registro.condiciones[id], (v) => update({ condiciones: { ...registro.condiciones, [id]: v } }), {
-                limite: id === "presionTrabajo" ? "presion" : undefined,
-                id: `param-${id}`,
-              })}
-            </div>
-          );
-        }
-        const id = c.id as "temperatura" | "acidoCianurico" | "alcalinidadTotal" | "durezaCalcica";
-        const clave = id === "temperatura" ? "temperaturaAgua" : id;
-        return (
-          <div key={id}>
-            {medida(c.label, registro.calidadQuimica[id], (v) => update({ calidadQuimica: { ...registro.calidadQuimica, [id]: v } }), {
-              rango: rangos[clave],
-              limite: clave,
-              id: `param-${id}`,
-              sugerencia: sugerenciaAjuste(id, registro.calidadQuimica[id], rangos[clave], instalacion),
-            })}
-          </div>
-        );
-      })}
-      {tocaLavarFiltro ? (
-        <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-sm font-semibold text-amber-700">
-          Toca lavar el filtro (presión 10 psi o más sobre la normal).
-        </p>
-      ) : null}
-    </SectionCard>
-  ) : null;
-
-  const horaLavadoFiltro = (id: string) =>
-    id === "lavadoFiltro" && registro.labores.lavadoFiltro ? (
-      <Field label="Hora del lavado del filtro">
-        <TextInput type="time" value={registro.lavadoFiltroHora} onChange={(e) => update({ lavadoFiltroHora: e.target.value })} />
-      </Field>
-    ) : null;
-
-  const checklist = (titulo: string, descripcion: string, items: CampoDefinicion[], esRevision = false) =>
-    items.length ? (
-      <SectionCard title={titulo} description={descripcion}>
-        {items.map((l) => (
-          <div key={l.id} className="space-y-2">
-            <ToggleRow
-              label={l.label}
-              badge={FRECUENCIA_LABEL[l.frecuencia]}
-              checked={(esRevision ? registro.mantenimiento : registro.labores)[l.id] ?? false}
-              onChange={(v) =>
-                update(
-                  esRevision
-                    ? { mantenimiento: { ...registro.mantenimiento, [l.id]: v } }
-                    : { labores: { ...registro.labores, [l.id]: v } },
-                )
-              }
-            />
-            {esRevision && registro.mantenimiento[l.id] ? (
-              <UnToque<"operador" | "proveedor">
-                value={registro.mantenimientoPor[l.id] ?? null}
-                onChange={(v) => update({ mantenimientoPor: { ...registro.mantenimientoPor, [l.id]: v } })}
-                opciones={[
-                  { valor: "operador", label: "Operador", cumple: true },
-                  { valor: "proveedor", label: "Proveedor", cumple: true },
-                ]}
-              />
-            ) : null}
-          </div>
-        ))}
-      </SectionCard>
-    ) : null;
-
-  const bitacoraDiaria = (
-    <SectionCard title="Bitácora de labores" description="No condiciona el cumplimiento ni impide firmar.">
-      <button
-        type="button"
-        onClick={() =>
-          update({
-            labores: {
-              ...registro.labores,
-              ...Object.fromEntries(laboresDelDia.filter((l) => l.grupo === "Diarias").map((l) => [l.id, true])),
-            },
-          })
-        }
-        className="w-full rounded-xl border-2 border-emerald-500 py-2.5 text-sm font-semibold text-emerald-600"
+  const filaCheck = (l: CampoDefinicion, checked: boolean, onChange: (v: boolean) => void) => (
+    <button
+      key={l.id}
+      type="button"
+      aria-pressed={checked}
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-left text-sm"
+    >
+      <span
+        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 ${checked ? "border-[var(--ok)] bg-[var(--ok)] text-white" : "border-[var(--muted)]"}`}
       >
-        Hice todas las diarias
-      </button>
-      {laboresDelDia.map((l) => (
-        <div key={l.id} className="space-y-2">
-          <ToggleRow
-            label={l.label}
-            badge={l.grupo === "Opcionales" ? "Opcional" : undefined}
-            checked={registro.labores[l.id] ?? false}
-            onChange={(v) => update({ labores: { ...registro.labores, [l.id]: v } })}
-          />
-          {horaLavadoFiltro(l.id)}
+        {checked ? <Check className="h-3.5 w-3.5" /> : null}
+      </span>
+      {l.label}
+    </button>
+  );
+
+  const bitacora = (
+    <Tarjeta>
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="font-bold">Bitácora de labores</p>
+          <button type="button" onClick={() => setVerLabores((v) => !v)} className="text-sm font-semibold text-[var(--sky)] underline">
+            {verLabores ? "Ocultar la lista" : "Marcar una por una"}
+          </button>
         </div>
-      ))}
-    </SectionCard>
-  );
-
-  const evaluacionYFirma = (
-    <>
-      <SectionCard
-        title="Evaluación del estanque"
-        description="La calcula la app con los factores críticos; nadie la pone en Apto a mano."
-      >
-        {criticos.length === 0 ? (
-          <p className="rounded-xl bg-emerald-600 px-4 py-3 text-center text-lg font-bold text-white">Apto</p>
-        ) : (
-          <div className="rounded-xl bg-red-600 px-4 py-3 text-white">
-            <p className="text-center text-lg font-bold">No apto · {conPublico ? "Desalojar" : "No abrir"}</p>
-            <ul className="mt-1 list-disc pl-5 text-sm">
-              {criticos.map((a) => (
-                <li key={a.id}>{a.campo}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </SectionCard>
-      {fase === final ? (
-        <SectionCard
-          title="Firma"
-          description="Al firmar, el día queda completo y no se edita; una corrección crea una versión nueva."
+        <Opcion
+          activo={todasDiarias}
+          tono="neutro"
+          className="max-w-[9.5rem] text-left text-xs"
+          onClick={() =>
+            update({
+              labores: { ...registro.labores, ...Object.fromEntries(diarias.map((l) => [l.id, !todasDiarias])) },
+            })
+          }
         >
-          <Field label="Observaciones (opcional)">
-            <TextArea value={registro.observaciones} onChange={(e) => update({ observaciones: e.target.value })} />
-          </Field>
-          <div
-            data-invalid={invalidos.has("firma") || undefined}
-            className={invalidos.has("firma") ? "rounded-xl ring-2 ring-red-500" : undefined}
-          >
-            <SignaturePad
-              value={registro.firmaOperador}
-              onChange={(firma) => update({ firmaOperador: firma, firmaFecha: firma ? new Date().toISOString() : null })}
-            />
-          </div>
-          {invalidos.has("firma") ? <p className="text-xs font-medium text-red-600">Falta la firma</p> : null}
-        </SectionCard>
+          Hice todas las diarias
+        </Opcion>
+      </div>
+      {verLabores ? (
+        <div className="mt-3 space-y-2">
+          {laboresDelDia.map((l) => (
+            <div key={l.id} className="space-y-2">
+              {filaCheck(l, registro.labores[l.id] ?? false, (v) => update({ labores: { ...registro.labores, [l.id]: v } }))}
+              {l.id === "lavadoFiltro" && registro.labores.lavadoFiltro ? (
+                <label className="flex items-center justify-between gap-2 px-1 text-sm">
+                  Hora del lavado
+                  <input
+                    type="time"
+                    value={registro.lavadoFiltroHora}
+                    onChange={(e) => update({ lavadoFiltroHora: e.target.value })}
+                    className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 py-1"
+                  />
+                </label>
+              ) : null}
+            </div>
+          ))}
+        </div>
       ) : null}
-    </>
+    </Tarjeta>
   );
 
-  const completarFase = () => {
-    if (soloLectura) return;
+  // --- Resumen de lo que se firma ---
+  const medidasTexto = `pH ${numero(q.ph[slot])} · Cloro libre ${numero(q.cloroLibre[slot])} · Total ${numero(q.cloroTotal[slot])}`;
+  const okSlot = criticosSlot().length === 0;
+  const resumen = (): { texto: string; ok: boolean }[] => {
+    if (flujo === "verificacion") return [{ texto: medidasTexto, ok: okSlot }];
+    if (flujo === "inicio") {
+      const malas = (
+        [
+          ["color", "Color"],
+          ["olor", "Olor"],
+          ["materiaFlotante", "Materias flotantes"],
+          ["transparencia", "Fondo"],
+        ] as const
+      ).filter(([k]) => registro.calidadFisica[k] === "no_aceptable");
+      const fallas = [...Object.values(registro.dispositivosSeguridad), ...Object.values(registro.otrosElementos)].filter(
+        (v) => v === "no_aceptable",
+      ).length;
+      const prod = registro.noAplicoProductos ? "Sin productos" : `Productos: ${textoProductos("inicio")}`;
+      return [
+        malas.length
+          ? { texto: `${malas.map(([, l]) => l).join(", ")} no aceptable`, ok: false }
+          : { texto: "Color, olor, materias y fondo en orden", ok: true },
+        { texto: medidasTexto, ok: okSlot },
+        { texto: `${prod}. ${fallas ? `${fallas} ${fallas === 1 ? "falla" : "fallas"} en la revisión` : "Revisión en orden"}`, ok: fallas === 0 },
+      ];
+    }
+    const aforo = instalacion.maximoBanistas;
+    const banistas = c.numeroBanistas;
+    const prodCierre = textoProductos("cierre");
+    const repo = registro.reposicion.hubo
+      ? `Reposición ${numero(registro.reposicion.valor)}${op.metodoReposicion ? ` (${REPOSICION_LABEL[op.metodoReposicion].toLowerCase()})` : ""}`
+      : "Sin agua de reposición";
+    const horas = op.equipos.filter((e) => e.registraHoras).map((e) => registro.horasEquipos[e.id] ?? null);
+    const horasTxt = horas.length
+      ? new Set(horas).size === 1
+        ? `Equipos ${numero(horas[0])} h`
+        : `Equipos ${op.equipos.filter((e) => e.registraHoras).map((e) => `${e.nombre} ${numero(registro.horasEquipos[e.id])} h`).join(", ")}`
+      : "";
+    return [
+      { texto: medidasTexto, ok: okSlot },
+      { texto: `${numero(banistas)} bañistas a la vez${aforo ? `, de ${aforo}` : ""}`, ok: !aforo || banistas === null || banistas <= aforo },
+      { texto: prodCierre ? `${repo}. Productos: ${prodCierre}` : `${repo}${registro.reposicion.hubo ? ". Sin productos" : " ni productos"}`, ok: true },
+      { texto: [horasTxt, todasDiarias ? "Labores diarias hechas" : "Labores diarias sin marcar"].filter(Boolean).join(" · "), ok: true },
+    ];
+  };
+
+  // --- Firmar con PIN ---
+  const completar = (persona: PersonaFirma): string | null => {
     const hora = horaActual();
+    const firma = firmaDe(persona);
+    if (flujo === "verificacion") {
+      const errs = validarVerificacion(registro);
+      if (errs.length) {
+        irA(0);
+        setErrores(errs);
+        return errs[0].mensaje;
+      }
+      // shortcut: hay un solo hueco de verificacion por dia; una segunda "Nueva medicion" reemplaza la
+      // primera. Pasar a una lista de mediciones si el libro debe mostrar varias el mismo dia.
+      const next: RegistroDiario = { ...registro, horaVerificacion: hora, firmas: { ...registro.firmas, verificacion: firma } };
+      next.evaluacionEstanque = estadoEstanque(next, ctx, catalogoRangos).apto ? "apto" : "no_apto";
+      saveRegistro(next);
+      onSalir();
+      return null;
+    }
+
     const hoy = formatFechaHoy();
     let next: RegistroDiario = {
       ...registro,
       instalacionId: instalacion.id,
-      horasFase: { ...registro.horasFase, [fase]: registro.horasFase[fase] || hora },
+      horasFase: { ...registro.horasFase, [flujo]: registro.horasFase[flujo] || hora },
     };
-
-    if (fase === "inicio") {
+    if (flujo === "inicio") {
       const horaInicio = next.condiciones.horaInicio || hora;
       const todos = [...historial, next];
       next = {
@@ -676,522 +715,571 @@ export function RegistroForm({
       };
     }
 
-    const issues = validar(next);
+    const issues = validarFase(next, flujo, historial, instalacion);
     if (issues.length) {
-      setErrores(issues);
       setRegistro(next);
-      // Lleva al primer paso que tiene algo pendiente.
-      const conError = pasos.findIndex((p) => issues.some((e) => p.propio(e.id)));
-      if (conError >= 0 && conError !== pasoActual) setPaso(conError);
-      requestAnimationFrame(() =>
-        document.querySelector("[data-invalid]")?.scrollIntoView({ behavior: "smooth", block: "center" }),
-      );
-      return;
+      const conError = pasos.findIndex((p) => issues.some((e) => pertenece(p.id, slot, e.id)));
+      irA(Math.max(conError, 0));
+      setErrores(issues);
+      return "Falta completar un paso.";
     }
 
-    setSaving(true);
-    if (fase === "cierre" && next.condiciones.numeroBanistas !== null) {
+    if (flujo === "cierre" && next.condiciones.numeroBanistas !== null) {
       setBanistasZona(instalacion.zonaHumedaId, fecha, next.condiciones.numeroBanistas);
     }
-    const cierraDia = fase === final;
+    const cierraDia = flujo === final;
+    // El PIN dice quien firma; operadorId/salvavidasId siguen sirviendo al PDF, Excel y Libro.
+    const asignar = flujo === "inicio" || (!next.operadorId && !next.salvavidasId);
     next = {
       ...next,
-      evaluacionEstanque: criticos.length === 0 ? "apto" : "no_apto",
-      progreso: { ...next.progreso, [fase]: true },
+      ...(asignar
+        ? {
+            operadorId: persona.rol === "Piscinero" ? persona.id : "",
+            salvavidasId: persona.rol === "Salvavidas" ? persona.id : "",
+          }
+        : {}),
+      firmas: { ...next.firmas, [flujo]: firma },
+      progreso: { ...next.progreso, [flujo]: true },
       estadoDia: cierraDia ? "cerrado" : "en_progreso",
       bloqueado: cierraDia,
-      firmaFecha: cierraDia ? next.firmaFecha || new Date().toISOString() : next.firmaFecha,
+      firmaFecha: cierraDia ? firma.fecha : next.firmaFecha,
     };
+    next.evaluacionEstanque = estadoEstanque(next, ctx, catalogoRangos).apto ? "apto" : "no_apto";
     saveRegistro(next);
-    setRegistro(next);
-    setSaved(true);
-    onSaved?.();
-    setSaving(false);
-    setErrores([]);
-    if (!cierraDia) {
-      setFase("cierre");
-      setPaso(0);
-    }
+    onSalir();
+    return null;
   };
 
-  const registrarCorreccion = () => {
-    if (!motivoCorreccion.trim()) return;
-    const next = abrirCorreccion(registro, motivoCorreccion.trim());
-    setRegistro(next);
-    setFase(faseFinal(next, instalacion));
-    setPaso(0);
-    setMostrarCorreccion(false);
-    setMotivoCorreccion("");
-    setSaved(false);
-    onSaved?.();
-  };
+  const sinPin = personas.every((p) => !p.pinHash);
 
-  const nombreResponsable =
-    operadores.find((o) => o.id === registro.operadorId)?.nombre ??
-    salvavidas.find((s) => s.id === registro.salvavidasId)?.nombre;
+  // ===================== Vistas =====================
 
-  // Asistente paso a paso: una seccion a la vez; "Siguiente" solo avanza si el paso esta completo.
-  type Paso = { id: string; titulo: string; contenido: ReactNode; propio: (errorId: string) => boolean };
-  const empieza =
-    (...prefijos: string[]) =>
-    (id: string) =>
-      prefijos.some((p) => id === p || id.startsWith(`${p}-`));
-  const hayLabores = laboresSemanales.length > 0 || revisiones.length > 0 || !conPublico;
+  if (yaFirmado) {
+    const f = registro.firmas[flujo];
+    return (
+      <PantallaPaso etiqueta={etiqueta} onVolver={onSalir} titulo={flujo === "inicio" ? "Inicio firmado" : "Cierre firmado"}>
+        <Tarjeta>
+          <ul className="space-y-1.5 text-sm">
+            {resumen().map((l) => (
+              <li key={l.texto} className={`flex gap-2 ${l.ok ? "" : "font-semibold text-[var(--bad)]"}`}>
+                {l.ok ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ok)]" /> : <Aviso className="mt-0.5 h-4 w-4 shrink-0" />}
+                {l.texto}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 border-t border-[var(--line)] pt-3 text-sm text-[var(--muted)]">
+            {f ? `Firmó ${f.nombre} a las ${horaLegible(registro.horasFase[flujo as FaseOperacion])}` : "Firmado"}
+            {registro.tardio[flujo as FaseOperacion] ? " · Registro tardío" : ""}
+          </p>
+        </Tarjeta>
+        {cerrado ? (
+          <Tarjeta>
+            <p className="font-bold">Registrar una corrección</p>
+            <p className="text-sm text-[var(--muted)]">Queda copia de la versión firmada y se vuelve a firmar con PIN.</p>
+            <input
+              value={motivoCorreccion}
+              onChange={(e) => setMotivoCorreccion(e.target.value)}
+              placeholder="Ej. error al digitar el pH del cierre"
+              className="mt-2 w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm"
+            />
+            <div className="mt-2">
+              <BotonSecundario
+                onClick={() => {
+                  if (!motivoCorreccion.trim()) return;
+                  const next = abrirCorreccion(registro, motivoCorreccion.trim());
+                  setRegistro(next);
+                  setFlujo(faseFinal(next, instalacion));
+                  setMotivoCorreccion("");
+                  irA(0);
+                }}
+              >
+                Abrir corrección
+              </BotonSecundario>
+            </div>
+          </Tarjeta>
+        ) : null}
+      </PantallaPaso>
+    );
+  }
 
-  const pasosInicio: (Paso | false)[] = [
-    {
-      id: "datos",
-      titulo: "Inicio del día",
-      propio: empieza("responsable"),
-      contenido: (
-        <SectionCard title="Inicio del día" description="Antes de abrir. Después de la hora de apertura queda marcado como tardío.">
-          <Field label="Hora de inicio" hint="Automática">
-            <TextInput type="time" value={registro.condiciones.horaInicio} readOnly />
-          </Field>
-          <Field
-            label="Quién registra"
-            invalid={invalidos.has("responsable")}
-            hint="Cuando cada persona tenga su propio acceso, la app lo sabrá sola."
-          >
-            <SelectInput
-              value={
-                registro.operadorId
-                  ? `op:${registro.operadorId}`
-                  : registro.salvavidasId
-                    ? `sv:${registro.salvavidasId}`
-                    : ""
-              }
-              onChange={(e) => {
-                const [rol, id] = e.target.value.split(":");
-                update({ operadorId: rol === "op" ? id : "", salvavidasId: rol === "sv" ? id : "" });
+  if (vista === "alerta") {
+    const criticos = criticosSlot();
+    const desalojar = conPublico && flujo !== "inicio";
+    const factores = criticos.map((a) => {
+      const info = PARAM_DE_ALERTA[a.id.split("-")[0]];
+      return { a, info, rango: info ? rangos[info.param] : undefined };
+    });
+    const primero = factores.find((f) => f.info && typeof f.a.valor === "number");
+    const funcion = primero ? funcionParaAjuste(primero.info.param, primero.a.valor as number, primero.rango) : null;
+    const producto = funcion ? op.productos.find((p) => p.funcion === funcion) : undefined;
+    const sugerencia = primero
+      ? sugerenciaAjuste(primero.info.param, primero.a.valor as number, primero.rango, instalacion)
+      : null;
+    return (
+      <PantallaPaso
+        etiqueta={etiqueta}
+        onVolver={() => setVista("paso")}
+        paso={pasoActual + 1}
+        total={pasos.length}
+        pie={
+          <>
+            <BotonPrincipal
+              onClick={() => {
+                if (producto && cantidadAlerta && cantidadAlerta > 0) {
+                  const resto = registro.productosAplicados.filter((p) => !(p.productoId === producto.id && p.fase === fase));
+                  update({
+                    productosAplicados: [...resto, { productoId: producto.id, cantidad: cantidadAlerta, fase }],
+                    noAplicoProductos: fase === "inicio" ? false : registro.noAplicoProductos,
+                  });
+                }
+                irA(pasoActual + 1);
               }}
             >
-              <option value="">Seleccionar</option>
-              {operadores.map((o) => (
-                <option key={o.id} value={`op:${o.id}`}>
-                  {o.nombre} · Piscinero
-                </option>
-              ))}
-              {salvavidas.map((s) => (
-                <option key={s.id} value={`sv:${s.id}`}>
-                  {s.nombre} · Salvavidas
-                </option>
-              ))}
-            </SelectInput>
-          </Field>
-        </SectionCard>
-      ),
-    },
-    {
-      id: "agua",
-      titulo: "Estado del agua",
-      propio: empieza("fisica"),
-      contenido: (
-        <SectionCard title="Estado del agua" description="Un toque; la opción en verde es la que cumple.">
-          {(
-            [
-              ["color", "Color del agua", "Aceptable", "No aceptable"],
-              ["olor", "Olor del agua", "Aceptable", "No aceptable"],
-              ["materiaFlotante", "Materias flotantes, sedimentos, grasas o aceites", "Ausentes", "Presentes"],
-              ["transparencia", "Transparencia", "Fondo visible", "Fondo no visible"],
-            ] as const
-          ).map(([key, label, si, no]) => (
-            <Field key={key} label={label} invalid={invalidos.has(`fisica-${key}`)}>
-              <UnToque<ValorAceptable>
-                value={registro.calidadFisica[key]}
-                onChange={(v) => update({ calidadFisica: { ...registro.calidadFisica, [key]: v } })}
-                opciones={[
-                  { valor: "aceptable", label: si, cumple: true },
-                  { valor: "no_aceptable", label: no },
-                ]}
-              />
-            </Field>
-          ))}
-        </SectionCard>
-      ),
-    },
-    {
-      id: "medicion",
-      titulo: "Primera medición",
-      propio: (id) =>
-        id.endsWith("-inicio") || ["temperatura", "temperaturaAire", "humedadRelativa", "co2"].includes(id),
-      contenido: mediciones("inicio"),
-    },
-    periodicos.length > 0 && {
-      id: "semana",
-      titulo: "Lo que toca esta semana",
-      propio: empieza("param"),
-      contenido: periodicosBloque,
-    },
-    {
-      id: "productos",
-      titulo: "Productos químicos",
-      propio: empieza("productos"),
-      contenido: productosAplicados("inicio"),
-    },
-    DISPOSITIVOS_SEGURIDAD.some((d) => d.id in registro.dispositivosSeguridad) && {
-      id: "seguridad",
-      titulo: "Dispositivos de seguridad",
-      propio: empieza("seg"),
-      contenido: (
-        <Revision
-          titulo="Dispositivos de seguridad"
-          descripcion="Solo los instalados (Anexo A, sección 6)."
-          items={DISPOSITIVOS_SEGURIDAD}
-          valores={registro.dispositivosSeguridad}
-          fallas={registro.fallas}
-          prefijo="seg"
-          invalidos={invalidos}
-          onChange={(valores, fallas) => update({ dispositivosSeguridad: valores, fallas })}
-        />
-      ),
-    },
-    OTROS_ELEMENTOS.some((d) => d.id in registro.otrosElementos) && {
-      id: "otros",
-      titulo: "Otros elementos",
-      propio: empieza("otro"),
-      contenido: (
-        <Revision
-          titulo="Otros elementos"
-          descripcion="Anexo A, sección 7."
-          items={OTROS_ELEMENTOS}
-          valores={registro.otrosElementos}
-          fallas={registro.fallas}
-          prefijo="otro"
-          invalidos={invalidos}
-          onChange={(valores, fallas) => update({ otrosElementos: valores, fallas })}
-        />
-      ),
-    },
-    hayLabores && {
-      id: "labores",
-      titulo: "Labores y revisiones",
-      propio: () => false,
-      contenido: (
-        <div className="space-y-4">
-          {checklist("Labores semanales", "Bitácora; no bloquean.", laboresSemanales)}
-          {checklist("Revisiones de equipos", "Hecha por el operador o por un proveedor.", revisiones, true)}
-          {!conPublico ? bitacoraDiaria : null}
-        </div>
-      ),
-    },
-    {
-      id: "final",
-      titulo: final === "inicio" ? "Evaluación y firma" : "Evaluación",
-      propio: (id) => id === "firma",
-      contenido: <div className="space-y-4">{evaluacionYFirma}</div>,
-    },
-  ];
-
-  const pasosCierre: (Paso | false)[] = [
-    {
-      id: "medicion",
-      titulo: "Segunda medición",
-      propio: (id) => id === "orden" || id === "motivoFueraFranja" || id.endsWith("-cierre"),
-      contenido: (
-        <div className="space-y-4">
-          <SectionCard
-            title="Cierre"
-            description={`Franja de máxima ocupación: ${franja.inicio || "—"} a ${franja.fin || "—"}.`}
-          >
-            {fueraDeFranja ? (
-              <Field label="Motivo: el cierre está fuera de la franja" invalid={invalidos.has("motivoFueraFranja")}>
-                <TextInput
-                  value={registro.motivoFueraFranja}
-                  onChange={(e) => update({ motivoFueraFranja: e.target.value })}
-                />
-              </Field>
-            ) : (
-              <p className="text-sm text-emerald-600">Dentro de la franja.</p>
-            )}
-          </SectionCard>
-          {mediciones("cierre")}
-        </div>
-      ),
-    },
-    {
-      id: "banistas",
-      titulo: "Bañistas y agua de reposición",
-      propio: empieza("banistas", "reposicion"),
-      contenido: (
-        <SectionCard title="Bañistas y agua de reposición">
-          {medida(
-            `Máximo de bañistas en la jornada (${zonaHumedaNombre})`,
-            registro.condiciones.numeroBanistas,
-            (v) => update({ condiciones: { ...registro.condiciones, numeroBanistas: v } }),
-            {
-              id: "banistas",
-              rango: instalacion.maximoBanistas
-                ? { max: instalacion.maximoBanistas, unidad: "bañistas (aforo)", norma: "Modelo IVC Antioquia" }
-                : undefined,
-              hint: "Una vez por zona húmeda; se copia a los demás estanques de la zona.",
-            },
-          )}
-          <Field label="¿Se repuso agua hoy?" invalid={invalidos.has("reposicion")}>
-            <UnToque<boolean>
-              value={registro.reposicion.hubo}
-              onChange={(v) =>
-                update({ reposicion: { ...registro.reposicion, hubo: v, valor: v ? registro.reposicion.valor : null } })
-              }
-              opciones={[
-                { valor: false, label: "No", cumple: true },
-                { valor: true, label: "Sí", cumple: true },
-              ]}
-            />
-          </Field>
-          {registro.reposicion.hubo ? (
-            <Field
-              label={op.metodoReposicion ? REPOSICION_LABEL[op.metodoReposicion] : "Dato de reposición"}
-              invalid={invalidos.has("reposicion")}
-              hint="La app lo pasa a m³."
+              Apliqué esto y sigo
+            </BotonPrincipal>
+            <BotonSecundario
+              onClick={() => {
+                const campo = primero?.info.campo ?? "ph";
+                setQuimica(campo, slot, null);
+                setVista("paso");
+                setCampoActivo(Math.max(0, campos.findIndex((x) => x.id === `${campo}-${slot}`)));
+              }}
             >
-              <NumberInput
-                min={0}
-                value={registro.reposicion.valor ?? ""}
-                onChange={(e) =>
-                  update({
-                    reposicion: {
-                      ...registro.reposicion,
-                      valor: e.target.value === "" ? null : Number(e.target.value),
-                    },
-                  })
-                }
-              />
-            </Field>
-          ) : null}
-        </SectionCard>
-      ),
-    },
-    {
-      id: "productos",
-      titulo: "Productos aplicados",
-      propio: () => false,
-      contenido: productosAplicados("cierre"),
-    },
-    op.equipos.some((e) => e.registraHoras) && {
-      id: "horas",
-      titulo: "Horas de los equipos",
-      propio: empieza("horas"),
-      contenido: (
-        <SectionCard
-          title="Horas de operación de los equipos"
-          description="Horas de funcionamiento (Art. 16); con ellas se calcula el volumen recirculado."
-        >
-          {op.equipos
-            .filter((e) => e.registraHoras)
-            .map((e) => (
-              <div key={e.id}>
-                {medida(
-                  `${e.nombre} (horas)`,
-                  registro.horasEquipos[e.id] ?? null,
-                  (v) => update({ horasEquipos: { ...registro.horasEquipos, [e.id]: v } }),
-                  { limite: "horas", id: `horas-${e.id}` },
-                )}
-              </div>
-            ))}
-        </SectionCard>
-      ),
-    },
-    { id: "labores", titulo: "Bitácora de labores", propio: () => false, contenido: bitacoraDiaria },
-    {
-      id: "final",
-      titulo: "Evaluación y firma",
-      propio: (id) => id === "firma",
-      contenido: <div className="space-y-4">{evaluacionYFirma}</div>,
-    },
-  ];
-
-  const pasos = (fase === "inicio" ? pasosInicio : pasosCierre).filter((p): p is Paso => Boolean(p));
-  const pasoActual = Math.min(paso, pasos.length - 1);
-  const actual = pasos[pasoActual];
-  const esUltimo = pasoActual === pasos.length - 1;
-
-  const irA = (i: number) => {
-    setPaso(i);
-    requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
-  };
-
-  const siguiente = () => {
-    if (!soloLectura) {
-      // El cierre se valida con la hora actual para saber ya si esta fuera de la franja.
-      const prueba =
-        fase === "cierre"
-          ? {
-              ...registro,
-              condiciones: { ...registro.condiciones, horaFinal: registro.condiciones.horaFinal || horaActual() },
-            }
-          : registro;
-      const delPaso = validar(prueba).filter((e) => actual.propio(e.id));
-      if (delPaso.length) {
-        setErrores(delPaso);
-        requestAnimationFrame(() =>
-          document.querySelector("[data-invalid]")?.scrollIntoView({ behavior: "smooth", block: "center" }),
-        );
-        return;
-      }
-    }
-    setErrores([]);
-    irA(pasoActual + 1);
-  };
-
-  return (
-    <div className="space-y-4">
-      <div
-        className={`rounded-2xl border px-4 py-3 text-sm ${
-          cerrado
-            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700"
-            : "border-[var(--border)] bg-[var(--foam)] text-[var(--deep)]"
-        }`}
+              Nueva medición
+            </BotonSecundario>
+          </>
+        }
       >
-        <p className="font-semibold">
-          {cerrado ? "Día completo y firmado" : "Día en progreso"} · {instalacion.nombre}
-          {conPublico ? "" : " · Sin servicio al público"}
-        </p>
-        <p className="mt-0.5 text-xs opacity-80">
-          {cerrado
-            ? `Firmado${registro.firmaFecha ? ` · ${new Date(registro.firmaFecha).toLocaleString("es-CO")}` : ""}${nombreResponsable ? ` · ${nombreResponsable}` : ""}`
-            : conPublico
-              ? "Hoy abre al público: inicio y cierre."
-              : "Hoy no abre al público: solo el inicio."}
-          {registro.tardio.inicio || registro.tardio.cierre ? " · Registro tardío" : ""}
-        </p>
-        {!cerrado && !registro.progreso.inicio ? (
-          <button
-            type="button"
-            onClick={() => update({ abiertoAlPublico: !conPublico })}
-            className="mt-2 rounded-xl border border-current px-3 py-1.5 text-xs font-semibold"
-          >
-            {conPublico ? "Hoy no abrimos" : "Hoy sí abrimos"}
-          </button>
-        ) : null}
-        {registro.correcciones.length > 0 ? (
-          <p className="mt-1 text-xs opacity-80">Correcciones registradas: {registro.correcciones.length}</p>
-        ) : null}
-        {cerrado ? (
-          <div className="mt-2 space-y-2">
-            {!mostrarCorreccion ? (
-              <button type="button" onClick={() => setMostrarCorreccion(true)} className="text-xs font-semibold underline">
-                Registrar corrección (deja rastro de la versión firmada)
-              </button>
-            ) : (
-              <div className="space-y-2 rounded-xl bg-[var(--surface)] p-3 text-[var(--foreground)]">
-                <Field label="Motivo de la corrección">
-                  <TextInput
-                    value={motivoCorreccion}
-                    onChange={(e) => setMotivoCorreccion(e.target.value)}
-                    placeholder="Ej. error al digitar el pH del cierre"
-                  />
-                </Field>
-                <button
-                  type="button"
-                  onClick={registrarCorreccion}
-                  disabled={!motivoCorreccion.trim()}
-                  className="rounded-xl bg-[var(--deep)] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                >
-                  Abrir corrección
-                </button>
+        <div className="rounded-2xl border-2 border-[var(--bad)] bg-[var(--bad-soft)] p-4 text-[var(--bad)]">
+          <p className="font-display flex items-center gap-2 text-4xl font-bold">
+            <Aviso className="h-9 w-9" />
+            {desalojar ? "Desalojar" : "No abrir"}
+          </p>
+          <p className="mt-2 font-bold">{instalacion.nombre} queda «No apto».</p>
+          {factores.map(({ a, info, rango }) => (
+            <div key={a.id} className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-[var(--surface)] px-3 py-2.5">
+              <div>
+                <p className="text-xs font-bold">Factor crítico</p>
+                <p className="font-bold text-[var(--foreground)]">{info ? `${info.label} fuera de rango` : a.campo}</p>
+                {rangoCorto(rango) ? <p className="text-xs text-[var(--muted)]">{rangoCorto(rango)}</p> : null}
               </div>
-            )}
+              <p className="font-display text-4xl font-bold">{typeof a.valor === "number" ? numero(a.valor) : a.valor}</p>
+            </div>
+          ))}
+        </div>
+        <Tarjeta>
+          <p className="text-sm font-bold text-[var(--muted)]">Qué aplicar</p>
+          {desalojar ? <p className="mt-1 font-bold">Primero saca a los bañistas. Después aplica el producto.</p> : null}
+          {producto ? (
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <div>
+                <p className="font-bold">{producto.nombre}</p>
+                <p className="text-xs text-[var(--muted)]">Escribe cuánto aplicaste</p>
+              </div>
+              <CajaNumero label={`Cantidad de ${producto.nombre}`} value={cantidadAlerta} onChange={setCantidadAlerta} sufijo={producto.unidad} />
+            </div>
+          ) : (
+            <p className="mt-1 text-sm">{sugerencia ?? "Aplica el tratamiento que indique el administrador."}</p>
+          )}
+        </Tarjeta>
+        <p className="text-sm">Vuelve a «Apto» solo con una nueva medición en rango. Ese botón también queda en Hoy.</p>
+      </PantallaPaso>
+    );
+  }
+
+  if (vista === "productos") {
+    return (
+      <PantallaPaso
+        etiqueta={etiqueta}
+        onVolver={() => setVista("paso")}
+        titulo={fase === "inicio" ? "Productos antes de abrir" : "Productos después del inicio"}
+        descripcion="Escribe la cantidad de cada producto que aplicaste."
+        pie={<BotonPrincipal onClick={() => setVista("paso")}>Listo</BotonPrincipal>}
+      >
+        {productos.length === 0 ? (
+          <Tarjeta>
+            <p className="text-sm">No hay productos configurados. El administrador los agrega en Configuración.</p>
+          </Tarjeta>
+        ) : (
+          productos.map((p) => (
+            <Tarjeta key={p.id} className="flex items-center justify-between gap-3">
+              <p className="font-bold">{p.nombre}</p>
+              <CajaNumero
+                label={`Cantidad de ${p.nombre}`}
+                value={registro.productosAplicados.find((x) => x.productoId === p.id && x.fase === fase)?.cantidad ?? null}
+                onChange={(v) => setCantidad(fase, p.id, v)}
+                sufijo={p.unidad}
+              />
+            </Tarjeta>
+          ))
+        )}
+      </PantallaPaso>
+    );
+  }
+
+  if (vista === "falla-seg" || vista === "falla-otro") {
+    const prefijo = vista === "falla-seg" ? "seg" : "otro";
+    const { titulo, items, valores } = revisionDe(prefijo);
+    const visibles = items.filter((i) => i.id in valores);
+    const faltaMotivo = visibles.some((i) => valores[i.id] === "no_aceptable" && !registro.fallas[i.id]);
+    const sel = itemFalla && valores[itemFalla] === "no_aceptable" ? visibles.find((i) => i.id === itemFalla) : undefined;
+    return (
+      <PantallaPaso
+        etiqueta={etiqueta}
+        onVolver={() => setVista("paso")}
+        paso={pasoActual + 1}
+        total={pasos.length}
+        titulo="¿Qué falla?"
+        descripcion={`${titulo}. Toca el que no está bien.`}
+        pie={
+          <BotonPrincipal disabled={faltaMotivo} onClick={() => setVista("paso")}>
+            {faltaMotivo ? "Falta decir qué pasa" : "Guardar y volver"}
+          </BotonPrincipal>
+        }
+      >
+        <div className="space-y-2">
+          {visibles.map((i) => {
+            const [nombre, detalle] = partes(i.label);
+            const malo = valores[i.id] === "no_aceptable";
+            return (
+              <button
+                key={i.id}
+                type="button"
+                aria-pressed={malo}
+                onClick={() => {
+                  if (malo && itemFalla !== i.id) return setItemFalla(i.id);
+                  const fallas = { ...registro.fallas };
+                  if (malo) delete fallas[i.id];
+                  setRevision(prefijo, { ...valores, [i.id]: malo ? "aceptable" : "no_aceptable" }, fallas);
+                  setItemFalla(malo ? null : i.id);
+                }}
+                className={`flex w-full items-center justify-between gap-3 rounded-xl border-2 px-3 py-2.5 text-left ${
+                  malo ? "border-[var(--bad)] bg-[var(--bad-soft)]" : "border-[var(--line)] bg-[var(--surface)]"
+                }`}
+              >
+                <span className="min-w-0">
+                  <span className={`block font-bold ${malo ? "text-[var(--bad)]" : ""}`}>{nombre}</span>
+                  {detalle ? <span className="block text-xs text-[var(--muted)]">{detalle}</span> : null}
+                </span>
+                <span className={`flex shrink-0 items-center gap-1 text-sm font-bold ${malo ? "text-[var(--bad)]" : "text-[var(--ok)]"}`}>
+                  {malo ? <Aviso /> : <Check />}
+                  {malo ? "No aceptable" : "Aceptable"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {sel ? (
+          <div>
+            <p className="font-bold">¿Qué pasa con {partes(sel.label)[0].toLowerCase()}?</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {(Object.keys(MOTIVO_FALLA_LABEL) as MotivoFalla[]).map((m) => (
+                <Opcion
+                  key={m}
+                  activo={registro.fallas[sel.id] === m}
+                  tono="neutro"
+                  className="rounded-full px-4"
+                  onClick={() => update({ fallas: { ...registro.fallas, [sel.id]: m } })}
+                >
+                  {MOTIVO_FALLA_LABEL[m]}
+                </Opcion>
+              ))}
+            </div>
           </div>
         ) : null}
-      </div>
+        {/* shortcut: el diseno pide "Agregar una foto (opcional)"; falta guardar archivos en la nube. */}
+      </PantallaPaso>
+    );
+  }
 
-      <div className="grid grid-cols-2 gap-2">
-        {ORDEN_FASES.map((f) => {
-          const meta = FASE_LABEL[f];
-          const done = registro.progreso[f];
-          const unlocked = faseDesbloqueada(registro, f, instalacion);
-          const active = fase === f;
-          return (
-            <button
-              key={f}
-              type="button"
-              disabled={!unlocked}
-              onClick={() => {
-                setFase(f);
-                setPaso(0);
-                setErrores([]);
-              }}
-              className={`rounded-2xl border px-3 py-3 text-left transition ${
-                active
-                  ? "border-[var(--deep)] bg-[var(--deep)] text-white"
-                  : done
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700"
-                    : unlocked
-                      ? "border-[var(--border)] bg-[var(--surface)] text-[var(--foreground)]"
-                      : "border-[var(--border)] bg-[var(--foam)] text-[var(--muted)] opacity-60"
+  const comunes = {
+    etiqueta,
+    onVolver: () => (pasoActual > 0 ? irA(pasoActual - 1) : onSalir()),
+    paso: pasoActual + 1,
+    total: pasos.length,
+    titulo: actual.titulo,
+  };
+
+  if (actual.id === "medida") {
+    return (
+      <PantallaPaso {...comunes}>
+        <MedidasConTeclado
+          campos={campos}
+          activo={Math.min(campoActivo, campos.length - 1)}
+          onActivar={setCampoActivo}
+          onTerminar={terminarMedidas}
+          arriba={
+            fueraDeFranja ? (
+              <Tarjeta className="mb-2.5 border-[var(--warn)] bg-[var(--warn-soft)]">
+                <p className="text-sm font-bold text-[var(--warn)]">
+                  Fuera de la franja de máxima ocupación ({franja.inicio ? horaLegible(franja.inicio) : "—"} a{" "}
+                  {franja.fin ? horaLegible(franja.fin) : "—"})
+                </p>
+                <input
+                  value={registro.motivoFueraFranja}
+                  onChange={(e) => update({ motivoFueraFranja: e.target.value })}
+                  placeholder="Escribe el motivo"
+                  className="mt-2 w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm"
+                />
+              </Tarjeta>
+            ) : null
+          }
+          aviso={
+            errores.length ? (
+              <ul role="alert" className="mt-1 space-y-0.5 text-sm font-semibold text-[var(--bad)]">
+                {errores.map((e) => (
+                  <li key={e.id + e.mensaje}>{e.mensaje}</li>
+                ))}
+              </ul>
+            ) : null
+          }
+        />
+      </PantallaPaso>
+    );
+  }
+
+  if (actual.id === "firma") {
+    const preview: RegistroDiario =
+      flujo === "verificacion"
+        ? { ...registro, horaVerificacion: horaActual() }
+        : {
+            ...prueba,
+            progreso: { ...registro.progreso, [flujo]: true },
+            horasFase: { ...registro.horasFase, [flujo]: registro.horasFase[flujo] || horaActual() },
+          };
+    const apto = estadoEstanque(preview, ctx, catalogoRangos).apto;
+    return (
+      <PantallaPaso {...comunes}>
+        <Tarjeta>
+          <p className="text-sm font-bold text-[var(--muted)]">Lo que vas a firmar</p>
+          <ul className="mt-2 space-y-1.5">
+            {resumen().map((l) => (
+              <li key={l.texto} className={`flex gap-2 ${l.ok ? "" : "font-semibold text-[var(--bad)]"}`}>
+                {l.ok ? <Check className="mt-1 h-4 w-4 shrink-0 text-[var(--ok)]" /> : <Aviso className="mt-1 h-4 w-4 shrink-0" />}
+                {l.texto}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 flex items-center justify-between gap-3 border-t border-[var(--line)] pt-3">
+            <div>
+              <p className="font-bold">Evaluación del estanque</p>
+              <p className="text-xs text-[var(--muted)]">La calcula Glu</p>
+            </div>
+            <span
+              className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 font-bold ${
+                apto ? "bg-[var(--ok-soft)] text-[var(--ok)]" : "bg-[var(--bad-soft)] text-[var(--bad)]"
               }`}
             >
-              <span className="block text-sm font-semibold">{meta.titulo}</span>
-              <span className={`mt-0.5 block text-[11px] ${active ? "text-white/80" : "opacity-70"}`}>
-                {done ? "Firmado" : f === "cierre" && !conPublico ? "No aplica hoy" : meta.subtitulo}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {alertas.length > 0 ? <AlertasPanel alertas={alertas} compact /> : null}
-
-      <div ref={topRef} className="scroll-mt-4">
-        <div className="flex items-center justify-between gap-2 text-xs font-medium text-[var(--muted)]">
-          <span>
-            Paso {pasoActual + 1} de {pasos.length}
-          </span>
-          <span className="truncate">{actual.titulo}</span>
-        </div>
-        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--border)]">
-          <div
-            className="h-full rounded-full bg-[var(--accent)] transition-all"
-            style={{ width: `${((pasoActual + 1) / pasos.length) * 100}%` }}
-          />
-        </div>
-      </div>
-
-      <fieldset key={`${fase}-${actual.id}`} disabled={soloLectura} className="border-0 p-0 disabled:opacity-80">
-        {actual.contenido}
-      </fieldset>
-
-      {errores.length > 0 ? (
-        <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-700">
-          <p className="font-semibold">Complete este paso para seguir:</p>
-          <ul className="mt-1 list-disc pl-5">
+              {apto ? <Check /> : <Aviso />}
+              {apto ? "Apto" : "No apto"}
+            </span>
+          </div>
+        </Tarjeta>
+        {errores.length ? (
+          <ul role="alert" className="text-sm font-semibold text-[var(--bad)]">
             {errores.map((e) => (
               <li key={e.id + e.mensaje}>{e.mensaje}</li>
             ))}
           </ul>
-        </div>
-      ) : null}
-      {saved && !errores.length ? (
-        <p className="rounded-xl bg-emerald-500/10 px-3 py-2 text-center text-sm text-emerald-700">
-          {cerrado ? "Día completo y firmado" : "Inicio guardado. Falta el cierre."}
-        </p>
-      ) : null}
-      <div className="flex gap-2">
-        {pasoActual > 0 ? (
-          <button
-            type="button"
-            onClick={() => {
-              setErrores([]);
-              irA(pasoActual - 1);
-            }}
-            className="flex-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 text-base font-semibold text-[var(--foreground)]"
-          >
-            Anterior
-          </button>
         ) : null}
-        <div className="flex-[2]">
-          {!esUltimo ? (
-            <SaveButton onClick={siguiente} label="Siguiente" />
-          ) : !soloLectura ? (
-            <SaveButton
-              onClick={completarFase}
-              saving={saving}
-              label={fase === final ? "Firmar y completar el día" : "Guardar el inicio"}
+        {sinPin ? (
+          <Tarjeta className="border-[var(--warn)] bg-[var(--warn-soft)]">
+            <p className="font-bold text-[var(--warn)]">Nadie tiene PIN todavía</p>
+            <p className="mt-1 text-sm">El administrador crea el PIN de cada persona en Configuración.</p>
+            <Link href="/configuracion" className="mt-2 inline-block text-sm font-bold underline">
+              Ir a Configuración
+            </Link>
+          </Tarjeta>
+        ) : (
+          <div className="pt-2">
+            <PinPad
+              onPin={async (pin) => {
+                const persona = await identificarPorPin(pin, personas);
+                return persona ? completar(persona) : "PIN incorrecto. Intenta de nuevo.";
+              }}
             />
-          ) : null}
+          </div>
+        )}
+      </PantallaPaso>
+    );
+  }
+
+  const pendientes = faltantes(erroresDe(actual.id));
+  const pieSiguiente = (palabra: "respuesta" | "punto") => (
+    <BotonPrincipal disabled={pendientes > 0} onClick={siguiente}>
+      {pendientes > 0 ? `${pendientes === 1 ? "Falta" : "Faltan"} ${pendientes} ${palabra}${pendientes === 1 ? "" : "s"}` : "Siguiente"}
+    </BotonPrincipal>
+  );
+
+  if (actual.id === "agua") {
+    return (
+      <PantallaPaso {...comunes} pie={pieSiguiente("respuesta")}>
+        {(
+          [
+            ["color", "Color del agua", undefined, "Aceptable", "No aceptable"],
+            ["olor", "Olor del agua", undefined, "Aceptable", "No aceptable"],
+            ["materiaFlotante", "Materias flotantes", "Sedimentos, grasas o aceites", "Ausentes", "Presentes"],
+            ["transparencia", "Transparencia", undefined, "Fondo visible", "Fondo no visible"],
+          ] as const
+        ).map(([key, titulo, detalle, si, no]) => (
+          <Pregunta<ValorAceptable>
+            key={key}
+            titulo={titulo}
+            detalle={detalle}
+            value={registro.calidadFisica[key]}
+            onChange={(v) => update({ calidadFisica: { ...registro.calidadFisica, [key]: v } })}
+            opciones={[
+              { valor: "aceptable", label: si, tono: "cumple" },
+              { valor: "no_aceptable", label: no, tono: "falla" },
+            ]}
+          />
+        ))}
+      </PantallaPaso>
+    );
+  }
+
+  if (actual.id === "revision") {
+    const cloradorToca = periodicos.some((p) => p.id === "cloradorFuncionando");
+    return (
+      <PantallaPaso {...comunes} pie={pieSiguiente("punto")}>
+        <Tarjeta>
+          <p className="font-bold">Productos aplicados antes de abrir</p>
+          {aplicados("inicio").length ? <p className="mt-0.5 text-sm">{textoProductos("inicio")}</p> : null}
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <Opcion
+              activo={registro.noAplicoProductos}
+              tono="neutro"
+              onClick={() =>
+                update({
+                  noAplicoProductos: true,
+                  productosAplicados: registro.productosAplicados.filter((x) => x.fase !== "inicio"),
+                })
+              }
+            >
+              No apliqué productos
+            </Opcion>
+            <Opcion activo={aplicados("inicio").length > 0} tono="neutro" onClick={() => setVista("productos")}>
+              {aplicados("inicio").length ? "Cambiar" : "+ Agregar"}
+            </Opcion>
+          </div>
+        </Tarjeta>
+        {tarjetaRevision("seg")}
+        {tarjetaRevision("otro")}
+        {cloradorToca ? (
+          <Pregunta<boolean>
+            titulo="Clorador funcionando"
+            detalle="Toca esta semana"
+            value={c.cloradorFuncionando}
+            onChange={(v) => update({ condiciones: { ...c, cloradorFuncionando: v } })}
+            opciones={[
+              { valor: true, label: "Sí", tono: "cumple" },
+              { valor: false, label: "No", tono: "falla" },
+            ]}
+          />
+        ) : null}
+        {laboresSemanales.length || revisiones.length ? (
+          <Tarjeta>
+            <p className="font-bold">Lo de esta semana</p>
+            <p className="text-xs text-[var(--muted)]">Bitácora: no impide firmar.</p>
+            <div className="mt-2 space-y-2">
+              {laboresSemanales.map((l) =>
+                filaCheck(l, registro.labores[l.id] ?? false, (v) => update({ labores: { ...registro.labores, [l.id]: v } })),
+              )}
+              {revisiones.map((l) =>
+                filaCheck(l, registro.mantenimiento[l.id] ?? false, (v) =>
+                  update({ mantenimiento: { ...registro.mantenimiento, [l.id]: v } }),
+                ),
+              )}
+            </div>
+          </Tarjeta>
+        ) : (
+          <p className="text-sm text-[var(--muted)]">Lo semanal no toca hoy.</p>
+        )}
+        {!conPublico ? bitacora : null}
+      </PantallaPaso>
+    );
+  }
+
+  // Paso "El día" del cierre.
+  const equiposConHoras = op.equipos.filter((e) => e.registraHoras);
+  return (
+    <PantallaPaso {...comunes} pie={pieSiguiente("respuesta")}>
+      <Tarjeta className="flex items-center justify-between gap-3">
+        <div>
+          <p className="font-bold">Bañistas</p>
+          <p className="text-xs text-[var(--muted)]">
+            El máximo a la vez.{instalacion.maximoBanistas ? ` Aforo: ${instalacion.maximoBanistas}` : ""}
+          </p>
         </div>
-      </div>
-    </div>
+        <CajaNumero
+          label="Bañistas"
+          value={c.numeroBanistas}
+          onChange={(v) => update({ condiciones: { ...c, numeroBanistas: v } })}
+        />
+      </Tarjeta>
+      <Tarjeta>
+        <p className="font-bold">¿Se repuso agua hoy?</p>
+        <div className="mt-2.5 grid grid-cols-2 gap-2">
+          {([false, true] as const).map((v) => (
+            <Opcion
+              key={String(v)}
+              activo={registro.reposicion.hubo === v}
+              tono="neutro"
+              onClick={() => update({ reposicion: { ...registro.reposicion, hubo: v, valor: v ? registro.reposicion.valor : null } })}
+            >
+              {v ? "Sí" : "No"}
+            </Opcion>
+          ))}
+        </div>
+        {registro.reposicion.hubo ? (
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <p className="text-sm">{op.metodoReposicion ? REPOSICION_LABEL[op.metodoReposicion] : "Dato de reposición"}</p>
+            <CajaNumero
+              label="Agua de reposición"
+              value={registro.reposicion.valor}
+              onChange={(v) => update({ reposicion: { ...registro.reposicion, valor: v } })}
+            />
+          </div>
+        ) : null}
+      </Tarjeta>
+      <Tarjeta>
+        <p className="font-bold">Productos después del inicio</p>
+        {aplicados("cierre").length ? <p className="mt-0.5 text-sm">{textoProductos("cierre")}</p> : null}
+        <div className="mt-2.5 grid grid-cols-2 gap-2">
+          <Opcion
+            activo={noAplicoCierre && !aplicados("cierre").length}
+            tono="neutro"
+            onClick={() => {
+              setNoAplicoCierre(true);
+              update({ productosAplicados: registro.productosAplicados.filter((x) => x.fase !== "cierre") });
+            }}
+          >
+            No apliqué productos
+          </Opcion>
+          <Opcion activo={aplicados("cierre").length > 0} tono="neutro" onClick={() => setVista("productos")}>
+            {aplicados("cierre").length ? "Cambiar" : "+ Agregar"}
+          </Opcion>
+        </div>
+      </Tarjeta>
+      {equiposConHoras.length ? (
+        <Tarjeta>
+          <p className="font-bold">Horas de los equipos</p>
+          <div className="mt-2 space-y-2">
+            {equiposConHoras.map((e) => (
+              <div key={e.id} className="flex items-center justify-between gap-3">
+                <p className="text-sm">{e.nombre}</p>
+                <CajaNumero
+                  label={`Horas de ${e.nombre}`}
+                  value={registro.horasEquipos[e.id] ?? null}
+                  onChange={(v) => update({ horasEquipos: { ...registro.horasEquipos, [e.id]: v } })}
+                  sufijo="h"
+                />
+              </div>
+            ))}
+          </div>
+        </Tarjeta>
+      ) : null}
+      {bitacora}
+    </PantallaPaso>
   );
 }

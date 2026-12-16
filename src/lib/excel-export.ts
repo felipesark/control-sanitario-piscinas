@@ -69,7 +69,11 @@ function buildResumenRows(data: AppData, registros: RegistroDiario[]) {
       Labores: labores,
       Alertas: alertas.length,
       "Detalle alertas": alertas.map((a) => `${a.campo}: ${a.mensaje}`).join(" | "),
-      Firmado: r.firmaOperador ? "Si" : "No",
+      Firmado: r.estadoDia === "cerrado" || r.firmaOperador ? "Si" : "No",
+      "Firmas (PIN)": Object.entries(r.firmas ?? {})
+        .filter(([, f]) => f)
+        .map(([m, f]) => `${m}: ${f!.nombre}`)
+        .join(" | "),
       Incidencias: r.incidencias,
       Observaciones: r.observaciones,
     };

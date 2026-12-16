@@ -12,15 +12,15 @@ export const APP_NAV_GROUPS: NavGroup[] = [
   {
     title: "Principal",
     items: [
-      { href: "/", label: "Inicio" },
+      { href: "/", label: "Hoy" },
       { href: "/dashboard", label: "Panel" },
     ],
   },
   {
     title: "Operación",
     items: [
-      { href: "/registro", label: "Registro diario" },
-      { href: "/historial", label: "Historial" },
+      { href: "/historial", label: "Libro" },
+      { href: "/horario", label: "Horario" },
       { href: "/visitas", label: "Visitas" },
     ],
   },
@@ -38,9 +38,7 @@ export const APP_NAV: NavLink[] = APP_NAV_GROUPS.flatMap((g) => g.items);
 
 /** Links shown in the mobile bottom bar. */
 export const MOBILE_NAV: NavLink[] = [
-  { href: "/", label: "Inicio" },
-  { href: "/dashboard", label: "Panel" },
-  { href: "/registro", label: "Registro" },
-  { href: "/historial", label: "Historial" },
-  { href: "/suscripcion", label: "Cuenta" },
+  { href: "/", label: "Hoy" },
+  { href: "/historial", label: "Libro" },
+  { href: "/horario", label: "Horario" },
 ];
