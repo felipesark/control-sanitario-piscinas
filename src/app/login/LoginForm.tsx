@@ -7,11 +7,11 @@ import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { AuthShell } from "@/components/AppShell";
 import { formatAuthError } from "@/lib/auth-errors";
 
-const fieldClass = "mb-5 block";
-const labelClass = "mb-1.5 block text-[0.82rem] font-semibold tracking-wide text-white/90";
-const inputClass =
+export const fieldClass = "mb-5 block";
+export const labelClass = "mb-1.5 block text-[0.82rem] font-semibold tracking-wide text-white/90";
+export const inputClass =
   "w-full border-0 border-b-[1.5px] border-white/55 bg-transparent px-0 py-2.5 text-white outline-none transition placeholder:text-white/40 focus:border-[#48b4e4] focus:shadow-[0_1px_0_0_#48b4e4]";
-const submitClass =
+export const submitClass =
   "mt-2 w-full rounded-full border border-white/35 bg-white/15 px-5 py-3.5 text-base font-bold text-white backdrop-blur-md transition hover:border-[#48b4e4]/70 hover:bg-white/25 hover:-translate-y-px disabled:opacity-65";
 
 export default function LoginForm() {
@@ -99,6 +99,11 @@ export default function LoginForm() {
         <button type="submit" className={submitClass} disabled={loading}>
           {loading ? "Entrando..." : "Entrar"}
         </button>
+        <p className="mt-4 text-center text-sm">
+          <Link href="/recuperar" className="text-white/80 underline underline-offset-4 hover:text-[#48b4e4]">
+            ¿Olvidaste tu contraseña?
+          </Link>
+        </p>
         <p className="mt-5 text-center text-sm text-white/80">
           ¿No tiene cuenta?{" "}
           <Link href="/signup" className="font-bold text-white underline underline-offset-4 hover:text-[#48b4e4]">
