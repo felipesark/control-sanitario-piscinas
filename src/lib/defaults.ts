@@ -280,6 +280,9 @@ export function createRegistroDiario(fecha: string, instalacionId: string): Regi
     observaciones: "",
     firmaOperador: null,
     firmaFecha: null,
+    firmas: {},
+    horaVerificacion: "",
+    eventos: [],
     bloqueado: false,
     correcciones: [],
     actualizadoEn: new Date().toISOString(),
@@ -368,6 +371,8 @@ export function mergeRegistro(
     labores: { ...base.labores, ...partial.labores },
     mantenimiento: { ...base.mantenimiento, ...partial.mantenimiento },
     correcciones: partial.correcciones ?? [],
+    firmas: { ...partial.firmas },
+    eventos: partial.eventos ?? [],
     bloqueado: cerrado,
   };
 }

@@ -6,6 +6,7 @@ import type { AppData, RegistroDiario } from "./types";
 import { LABORES_OPERACION, MANTENIMIENTO_REPARACIONES } from "./fields";
 import { formatFechaLegible } from "./storage";
 import { evaluarRegistro } from "./rangos-legales";
+import { eventoInfo } from "./estado-estanque";
 import { filtrarRegistrosPorRango } from "./export-range";
 
 function val(v: unknown): string {
@@ -155,7 +156,39 @@ export function exportarRegistroPDF(data: AppData, registro: RegistroDiario): vo
     doc.text(obs, 14, y); y += obs.length * 4 + 5;
   }
 
-  if (registro.firmaOperador) {
+  const firmas = (
+    [
+      ["Inicio", "inicio"],
+      ["Cierre", "cierre"],
+      ["Nueva medicion", "verificacion"],
+    ] as const
+  ).filter(([, m]) => registro.firmas?.[m]);
+  if (firmas.length || registro.eventos?.length) {
+    if (y > 220) { doc.addPage(); y = 15; }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.text("Firmas (PIN personal):", 14, y);
+    y += 5;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    for (const [label, m] of firmas) {
+      const f = registro.firmas[m]!;
+      const hora = m === "verificacion" ? registro.horaVerificacion : registro.horasFase[m];
+      doc.text(`${label}: ${f.nombre} (${f.rol}) - ${hora || new Date(f.fecha).toLocaleTimeString("es-CO")}`, 14, y);
+      y += 4;
+    }
+    for (const e of registro.eventos ?? []) {
+      if (y > 260) { doc.addPage(); y = 15; }
+      const linea = doc.splitTextToSize(
+        `Evento ${e.hora}: ${eventoInfo(e.tipo).titulo}${e.nota ? ` - ${e.nota}` : ""} (firma ${e.firma.nombre})`,
+        180,
+      );
+      doc.text(linea, 14, y);
+      y += linea.length * 4;
+    }
+    y += 3;
+  } else if (registro.firmaOperador) {
+    // Registros viejos firmados a mano.
     if (y > 220) { doc.addPage(); y = 15; }
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9);
@@ -170,7 +203,7 @@ export function exportarRegistroPDF(data: AppData, registro: RegistroDiario): vo
   }
 
   doc.setFontSize(7);
-  doc.text("Documento generado digitalmente - Control Sanitario Piscinas App", 105, 270, { align: "center" });
+  doc.text("Documento generado digitalmente - Glu", 105, 270, { align: "center" });
 
   doc.save(`registro-sanitario-${registro.fecha}.pdf`);
 }
@@ -203,6 +236,7 @@ export function exportarLibroRangoPDF(
     head: [["Fecha", "Operador", "pH (M)", "Cloro (M)", "Turbidez", "Banistas", "Labores", "Alertas"]],
     body: registros.map((r) => {
       const op = data.establecimiento.operadores.find((o) => o.id === r.operadorId);
+      const firmantes = [...new Set(Object.values(r.firmas ?? {}).map((f) => f?.nombre).filter(Boolean))].join(", ");
       const tipo =
         data.instalaciones.find((i) => i.id === r.instalacionId)?.tipoEstructura ??
         data.configuracion.tipoEstructura ??
@@ -223,7 +257,7 @@ export function exportarLibroRangoPDF(
       const labores = Object.values(r.labores).filter(Boolean).length;
       return [
         formatFechaLegible(r.fecha),
-        op?.nombre ?? "-",
+        firmantes || op?.nombre || "-",
         val(r.calidadQuimica.ph.inicio),
         val(r.calidadQuimica.cloroLibre.inicio),
         val(r.calidadQuimica.turbidez),

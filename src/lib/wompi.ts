@@ -34,7 +34,7 @@ export async function createWompiPaymentLink(params: {
 
   // Los links no aceptan "reference" ni valores en customer_data: el usuario y el plan van en el sku.
   const body = {
-    name: `Control Sanitario Piscinas - ${plan.nombre}`,
+    name: `Glu - ${plan.nombre}`,
     description: plan.descripcion,
     single_use: true,
     collect_shipping: false,

@@ -195,7 +195,6 @@ export function validarFase(
   const cubierta = inst.presentacion === "cubierta";
 
   if (fase === "inicio") {
-    falta(!registro.operadorId && !registro.salvavidasId, "responsable", "Indique quien registra (piscinero o salvavidas).", errores);
     (["color", "olor", "materiaFlotante", "transparencia"] as const).forEach((c) =>
       falta(!registro.calidadFisica[c], `fisica-${c}`, `Falta la observacion fisica: ${c}.`, errores),
     );
@@ -244,9 +243,6 @@ export function validarFase(
     );
   }
 
-  if (fase === faseFinal(registro, inst)) {
-    falta(!registro.firmaOperador, "firma", "Falta la firma de quien registra.", errores);
-  }
-
+  // La firma no se valida aqui: el PIN identifica a quien firma y guarda el paso en el mismo toque.
   return errores;
 }

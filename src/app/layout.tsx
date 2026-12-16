@@ -14,7 +14,7 @@ const displayFont = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: "Control Sanitario Piscinas",
+  title: "Glu",
   description:
     "Libro digital de registro de control sanitario de estanques de piscinas - Antioquia, Colombia",
   manifest: "/manifest.json",
@@ -30,7 +30,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Control Piscinas",
+    title: "Glu",
   },
 };
 

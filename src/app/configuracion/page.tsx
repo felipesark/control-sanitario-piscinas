@@ -16,6 +16,46 @@ import {
   periodoRecirculacionHoras,
 } from "@/lib/operacion";
 import { getSyncStatus, sincronizarConNube } from "@/lib/sync";
+import { crearPin, identificarPorPin, PIN_LARGO, pinValido } from "@/lib/pin";
+
+// shortcut: el administrador crea el PIN aqui; falta la pantalla "Personas y PIN" con codigo de un solo uso
+// para que cada persona cree el suyo sin que el administrador lo vea.
+function CampoPin({ persona, otros, onPin }: { persona: Operador; otros: Operador[]; onPin: (p: Partial<Operador>) => void }) {
+  const [pin, setPin] = useState("");
+  const [msg, setMsg] = useState("");
+  const guardar = async () => {
+    if (!pinValido(pin)) return setMsg(`El PIN debe tener ${PIN_LARGO} números.`);
+    // Dos personas con el mismo PIN no se podrian distinguir al firmar.
+    if (await identificarPorPin(pin, otros)) return setMsg("Ese PIN ya lo usa otra persona. Elige otro.");
+    onPin(await crearPin(pin));
+    setPin("");
+    setMsg("PIN listo. Guarda la configuración para que quede.");
+  };
+  return (
+    <Field label={persona.pinHash ? "PIN creado · escribe uno nuevo para cambiarlo" : "PIN para firmar (4 números)"}>
+      <div className="flex gap-2">
+        <TextInput
+          value={pin}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={PIN_LARGO}
+          onChange={(e) => {
+            setPin(e.target.value.replace(/\D/g, ""));
+            setMsg("");
+          }}
+        />
+        <button
+          type="button"
+          onClick={guardar}
+          className="shrink-0 rounded-xl border border-[var(--accent)] px-3 text-sm font-semibold text-[var(--accent)]"
+        >
+          {persona.pinHash ? "Cambiar PIN" : "Guardar PIN"}
+        </button>
+      </div>
+      {msg ? <p className="mt-1 text-xs text-[var(--muted)]" role="status">{msg}</p> : null}
+    </Field>
+  );
+}
 
 function parseNum(value: string): number | null {
   if (value === "") return null;
@@ -214,6 +254,11 @@ export default function ConfiguracionPage() {
                   }
                 />
               </Field>
+              <CampoPin
+                persona={op}
+                otros={[...config.operadores, ...config.salvavidas].filter((x) => x.id !== op.id)}
+                onPin={(p) => updateOperador("operadores", op.id, p)}
+              />
               <button
                 type="button"
                 onClick={() => removeOperador("operadores", op.id)}
@@ -250,6 +295,11 @@ export default function ConfiguracionPage() {
                   }
                 />
               </Field>
+              <CampoPin
+                persona={s}
+                otros={[...config.operadores, ...config.salvavidas].filter((x) => x.id !== s.id)}
+                onPin={(p) => updateOperador("salvavidas", s.id, p)}
+              />
               <button
                 type="button"
                 onClick={() => removeOperador("salvavidas", s.id)}

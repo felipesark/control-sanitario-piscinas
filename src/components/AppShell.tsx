@@ -5,15 +5,9 @@ import { useEffect, useState } from "react";
 import { APP_NAV_GROUPS, MOBILE_NAV } from "@/lib/nav";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
-function BrandLogo({ className = "h-10 w-10" }: { className?: string }) {
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src="/logo-arespool.png"
-      alt="Control Sanitario"
-      className={`${className} shrink-0 object-contain`}
-    />
-  );
+/** Marca Glu: palabra en la tipografia de titulos (no hay logo grafico todavia). */
+export function GluWordmark({ className = "text-3xl" }: { className?: string }) {
+  return <span className={`font-display font-bold leading-none tracking-tight ${className}`}>Glu</span>;
 }
 
 function NavIcon({ href, className = "h-5 w-5" }: { href: string; className?: string }) {
@@ -48,6 +42,13 @@ function NavIcon({ href, className = "h-5 w-5" }: { href: string; className?: st
         </svg>
       );
     case "/historial":
+      return (
+        <svg {...common}>
+          <path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Z" />
+          <path d="M5 16a2 2 0 0 1 2-2h12" />
+        </svg>
+      );
+    case "/horario":
       return (
         <svg {...common}>
           <circle cx="12" cy="12" r="8" />
@@ -142,6 +143,8 @@ interface AppShellProps {
   subtitle?: string;
   children: React.ReactNode;
   width?: "default" | "wide" | "narrow";
+  /** Sin barra superior: la pagina trae su propio encabezado (pantallas del operador). */
+  plain?: boolean;
 }
 
 export function AppShell({
@@ -150,6 +153,7 @@ export function AppShell({
   subtitle,
   children,
   width = "default",
+  plain = false,
 }: AppShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -176,15 +180,14 @@ export function AppShell({
             href="/"
             className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-4"
           >
-            <BrandLogo className="h-10 w-10" />
-            {!collapsed ? (
+            {collapsed ? (
+              <GluWordmark className="text-2xl" />
+            ) : (
               <div className="min-w-0">
-                <p className="truncate font-display text-base font-bold text-[var(--deep)]">
-                  Control Sanitario
-                </p>
-                <p className="truncate text-xs text-[var(--muted)]">Piscinas sanas y seguras</p>
+                <GluWordmark className="text-3xl" />
+                <p className="mt-1 truncate text-xs text-[var(--muted)]">Libro de piscinas</p>
               </div>
-            ) : null}
+            )}
           </Link>
 
           <SidebarNav active={active} collapsed={collapsed} />
@@ -240,10 +243,9 @@ export function AppShell({
                 onClick={() => setMobileOpen(false)}
                 className="flex items-center gap-3"
               >
-                <BrandLogo className="h-9 w-9" />
                 <div>
-                  <p className="font-display text-base font-bold text-[var(--deep)]">Control Sanitario</p>
-                  <p className="text-xs text-[var(--muted)]">Piscinas sanas y seguras</p>
+                  <GluWordmark className="text-3xl" />
+                  <p className="mt-1 text-xs text-[var(--muted)]">Libro de piscinas</p>
                 </div>
               </Link>
               <button
@@ -261,7 +263,7 @@ export function AppShell({
 
       {/* Main column */}
       <div className="app-main flex min-h-dvh min-w-0 flex-col">
-        <header className="sticky top-0 z-40 border-b border-[var(--border)] safe-top" style={{ background: "var(--header-bg)", backdropFilter: "blur(12px)" }}>
+        <header hidden={plain} className="sticky top-0 z-40 border-b border-[var(--border)] safe-top" style={{ background: "var(--header-bg)", backdropFilter: "blur(12px)" }}>
           <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
             <div className="flex min-w-0 items-center gap-3">
               <button
@@ -366,22 +368,14 @@ export function AuthShell({
             }}
           />
           {/* Wordmark superior izquierda */}
-          <div className="relative z-[1] px-10 pt-8">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/logo-arespool-mark.png"
-              alt="Arespool"
-              className="h-12 w-auto object-contain object-left"
-            />
+          <div className="relative z-[1] px-10 pt-8 text-[#16112b]">
+            <GluWordmark className="text-4xl" />
           </div>
-          {/* Logo principal: más grande y un poco más a la derecha */}
-          <div className="relative z-[1] flex flex-1 items-center justify-center pb-8 pl-16 pr-2 pt-16">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/logo-arespool.png"
-              alt="Arespool"
-              className="ml-16 w-[min(32rem,94%)] translate-y-4 object-contain drop-shadow-[0_18px_30px_rgba(72,48,132,0.18)]"
-            />
+          <div className="relative z-[1] flex flex-1 items-center justify-center pb-8 pt-16 text-[#16112b]">
+            <div className="text-center">
+              <GluWordmark className="text-[9rem]" />
+              <p className="mt-4 text-lg text-[#16112b]/70">El libro de tus piscinas, sin papel.</p>
+            </div>
           </div>
         </section>
 
@@ -393,13 +387,9 @@ export function AuthShell({
           }}
         >
           <div className="w-full max-w-sm">
-            {/* Móvil: mismo logo de piscina arriba (no el wordmark) */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/logo-arespool.png"
-              alt="Arespool"
-              className="mb-6 block h-28 w-auto object-contain max-lg:mx-auto lg:hidden"
-            />
+            <p className="mb-6 text-center lg:hidden">
+              <GluWordmark className="text-6xl" />
+            </p>
             <h1 className="font-display text-[clamp(2rem,4vw,2.6rem)] font-bold tracking-tight max-lg:text-center">
               {title}
             </h1>

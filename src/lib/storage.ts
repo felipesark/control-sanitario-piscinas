@@ -178,6 +178,18 @@ export function getOrCreateRegistro(fecha: string, instalacionId?: string): Regi
   return getRegistroPorFecha(fecha, id) ?? createRegistroDiario(fecha, id);
 }
 
+/** Registro del dia para anotar algo (evento, "Hoy no abrimos") sin fijar la hora de inicio. */
+export function registroParaAnotar(fecha: string, instalacionId: string): RegistroDiario {
+  const existente = getRegistroPorFecha(fecha, instalacionId);
+  if (existente) return existente;
+  const nuevo = createRegistroDiario(fecha, instalacionId);
+  return {
+    ...nuevo,
+    horasFase: { ...nuevo.horasFase, inicio: "" },
+    condiciones: { ...nuevo.condiciones, horaInicio: "" },
+  };
+}
+
 export function listRegistros(instalacionId?: string): RegistroDiario[] {
   const data = readData();
   const id = instalacionId ?? data.instalacionActivaId;
@@ -225,7 +237,7 @@ export function getBanistasZona(zonaHumedaId: string, fecha: string): number | n
  * y se reabre el dia para correccion (exige nueva firma al cierre).
  */
 export function abrirCorreccion(registro: RegistroDiario, motivo: string): RegistroDiario {
-  if (!registro.firmaOperador || registro.estadoDia !== "cerrado") {
+  if (registro.estadoDia !== "cerrado") {
     throw new Error("Solo se puede corregir un registro firmado/cerrado.");
   }
   const snapshotFirmado: RegistroDiario = structuredClone(registro);
@@ -243,6 +255,11 @@ export function abrirCorreccion(registro: RegistroDiario, motivo: string): Regis
     correcciones: [...registro.correcciones, entrada],
     firmaOperador: null,
     firmaFecha: null,
+    // La firma reabierta se vuelve a pedir con PIN.
+    firmas:
+      registro.abiertoAlPublico === false
+        ? { verificacion: registro.firmas.verificacion }
+        : { ...registro.firmas, cierre: undefined },
     bloqueado: false,
     estadoDia: "en_progreso",
     // Se reabre el ultimo registro firmado: el cierre, o el inicio si el dia no tuvo publico.

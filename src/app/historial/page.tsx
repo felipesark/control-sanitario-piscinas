@@ -155,7 +155,7 @@ export default function HistorialPage() {
 
             return (
               <div key={r.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
-                <Link href={`/registro?fecha=${r.fecha}`} className="block">
+                <Link href={`/registro?fecha=${r.fecha}&estanque=${r.instalacionId}`} className="block">
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-display text-lg font-semibold text-[var(--deep)]">
                       {formatFechaLegible(r.fecha)}
@@ -165,7 +165,10 @@ export default function HistorialPage() {
                     </span>
                   </div>
                   <p className="mt-1 text-sm text-[var(--muted)]">
-                    Registró: {operador?.nombre || "Sin asignar"}
+                    Registró:{" "}
+                    {[...new Set(Object.values(r.firmas ?? {}).map((f) => f?.nombre).filter(Boolean))].join(", ") ||
+                      operador?.nombre ||
+                      "Sin asignar"}
                     {r.abiertoAlPublico === false ? " · Sin servicio al público" : ""}
                     {r.evaluacionEstanque === "no_apto" ? " · No apto" : ""}
                     {r.tardio?.inicio || r.tardio?.cierre ? " · Tardío" : ""}
